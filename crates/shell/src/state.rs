@@ -5,7 +5,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Town, Weather};
+use smooth_core::feeds::{Proposal, Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
@@ -395,6 +395,7 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
+    pub nouns: Vec<Proposal>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
@@ -480,6 +481,7 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
+            nouns: vec![],
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],

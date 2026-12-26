@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.1
+
+### New
+
+- Added a Nouns DAO island to the bar with pixelated noggles, showing the latest proposal ID and title.
+- Clicking the Nouns island opens a panel with the latest proposal details (ID, title, status, votes, and proposer) plus recent proposals, each linking to `nouns.wtf`.
+- Added ENS reverse resolution with caching so proposer addresses display as their `.eth` names when available.
+
 ## 0.5.0
 
 ### New

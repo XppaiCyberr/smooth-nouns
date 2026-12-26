@@ -69,6 +69,7 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    Nouns,
     Limits,
     Agents,
     /// Is there a new version?
@@ -324,7 +325,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Nouns, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -625,6 +626,12 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
+            Tick::Nouns => {
+                if self.st.cfg.bar.order.contains(&Island::Nouns) {
+                    jobs::nouns(&self.link);
+                    self.after(Tick::Nouns, 5 * 60_000);
+                }
+            }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
@@ -708,7 +715,7 @@ impl App {
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
-                for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
+                for t in [Tick::Weather, Tick::Calendars, Tick::Github, Tick::Nouns] {
                     self.later(t, 8000);
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
@@ -762,7 +769,7 @@ impl App {
             self.activated();
             for s in &self.screens {
                 // A tray app's own popup must be free to appear over Quick settings.
-                if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
+                if self.tray_menu.as_ref().is_none_or(|menu| menu.input != s.input) {
                     s.raise();
                 }
             }
@@ -1010,6 +1017,12 @@ impl App {
             Msg::Github(v) => {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
+            }
+            Msg::Nouns(v) => {
+                if st.nouns != v {
+                    st.nouns = v;
+                    self.dirty |= topic::NOUNS;
+                }
             }
             Msg::Limits(accounts, found) => {
                 if st.accounts != accounts || st.found != found {
@@ -1562,6 +1575,7 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Nouns) => self.after(Tick::Nouns, 0),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -1979,6 +1993,9 @@ impl App {
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();
             self.later(Tick::Github, 0);
+        }
+        if !was.bar.order.contains(&Island::Nouns) && now.bar.order.contains(&Island::Nouns) {
+            self.later(Tick::Nouns, 0);
         }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();

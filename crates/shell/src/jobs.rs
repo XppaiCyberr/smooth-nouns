@@ -2,7 +2,7 @@
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
-use smooth_core::feeds::{self, Town, Weather};
+use smooth_core::feeds::{self, Proposal, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
@@ -54,6 +54,7 @@ pub enum Msg {
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
+    Nouns(Vec<Proposal>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -346,6 +347,53 @@ pub fn github(link: &Link, user: &str) {
     thread("github", move || {
         if let Ok(t) = os::web::get(&url) {
             link.send(Msg::Github(feeds::contributions(&t)));
+        }
+    });
+}
+
+const NOUNS_SUBGRAPH: &str = "https://api.goldsky.com/api/public/project_clnbcoajmebxn33wdbt98f439/subgraphs/nouns-mainnet/1.0.0/gn";
+const NOUNS_QUERY: &str = r#"{"query":"{ proposals(first: 5, orderBy: createdTimestamp, orderDirection: desc) { id title status proposer { id } forVotes againstVotes abstainVotes } }"}"#;
+const ENS_API: &str = "https://api.ensideas.com/ens/resolve/";
+
+fn resolve_ens(addr: &str) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    let key = addr.trim().to_ascii_lowercase();
+    if !(key.starts_with("0x") && key.len() == 42 && key[2..].bytes().all(|b| b.is_ascii_hexdigit())) {
+        return None;
+    }
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(hit) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
+        return hit;
+    }
+    let body = os::web::get(&format!("{ENS_API}{key}")).ok()?;
+    let name = feeds::ens_name(&body);
+    if let Ok(mut m) = cache.lock() {
+        m.insert(key, name.clone());
+    }
+    name
+}
+
+pub fn nouns(link: &Link) {
+    let link = link.clone();
+    thread("nouns", move || {
+        if let Ok(t) = os::web::post(NOUNS_SUBGRAPH, "application/json", NOUNS_QUERY.as_bytes()) {
+            let mut proposals = feeds::nouns_proposals(&t);
+            if proposals.is_empty() {
+                return;
+            }
+            link.send(Msg::Nouns(proposals.clone()));
+            let mut resolved_any = false;
+            for p in &mut proposals {
+                if let Some(ens) = resolve_ens(&p.proposer) {
+                    p.proposer_ens = Some(ens);
+                    resolved_any = true;
+                }
+            }
+            if resolved_any {
+                link.send(Msg::Nouns(proposals));
+            }
         }
     });
 }

@@ -76,7 +76,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
-        s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
+        s.tip = ((i == Island::Ai && st.cfg.ai.detail == Detail::Rings) || (i == Island::Nouns && !s.detail.is_empty())).then(|| s.detail.clone());
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
@@ -97,6 +97,7 @@ fn detail(st: &State, i: Island) -> String {
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
             what + &all.join(", ")
         }
+        Island::Nouns => st.nouns.first().map_or_else(String::new, |p| format!("#{} · {} · {}", p.id, p.title, p.proposer_display())),
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         _ => String::new(),
     }
@@ -133,6 +134,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
+        Island::Nouns => w("Nouns"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::Status | Island::Apps | Island::Tray => None,
@@ -143,6 +145,38 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
 fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth_core::usage::Window)> {
     let seats = smooth_core::usage::seats(&st.cfg.ai, &st.accounts);
     st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).filter_map(|(p, _)| Some((p, p.main(st.cfg.ai.number, utc(st))?)))
+}
+
+/// Iconic pixelated Nouns noggles mark (`⌐◨-◨`) scaled to `r`.
+pub fn noggles(ui: &mut Ui, r: Rect) {
+    let u = (r.w / 16.0).min(r.h / 6.0);
+    let ox = r.x + (r.w - 16.0 * u) / 2.0;
+    let oy = r.y + (r.h - 6.0 * u) / 2.0;
+    let px = |x: f32, y: f32, w: f32, h: f32| rect(ox + x * u, oy + y * u, w * u, h * u);
+    let red = smooth_core::color::rgb(0xD53C5E);
+    let white = Color::WHITE;
+    let dark = smooth_core::color::rgb(0x141418);
+    // Temple arm + bridge + two square frames.
+    ui.p.fill(px(0.0, 2.0, 3.0, 1.0), 0.0, red);
+    ui.p.fill(px(0.0, 2.0, 1.0, 2.0), 0.0, red);
+    ui.p.fill(px(3.0, 0.0, 6.0, 6.0), 0.0, red);
+    ui.p.fill(px(9.0, 2.0, 1.0, 1.0), 0.0, red);
+    ui.p.fill(px(10.0, 0.0, 6.0, 6.0), 0.0, red);
+    // Lenses (white + black pupils).
+    ui.p.fill(px(4.0, 1.0, 2.0, 4.0), 0.0, white);
+    ui.p.fill(px(6.0, 1.0, 2.0, 4.0), 0.0, dark);
+    ui.p.fill(px(11.0, 1.0, 2.0, 4.0), 0.0, white);
+    ui.p.fill(px(13.0, 1.0, 2.0, 4.0), 0.0, dark);
+}
+
+fn truncate(s: &str, max_chars: usize) -> String {
+    let mut it = s.chars();
+    let head: String = it.by_ref().take(max_chars).collect();
+    if it.next().is_some() {
+        format!("{}…", head.trim_end())
+    } else {
+        head
+    }
 }
 
 pub fn percent(v: f32) -> String {
@@ -412,6 +446,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let level = st.github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
                 f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
                 f.gap(if i > 0 { 3.0 } else { 0.0 });
+            }
+        }
+        Island::Nouns => {
+            f.add(24.0, |ui, r| noggles(ui, r.center(24.0, 9.0)));
+            f.gap(8.0);
+            if let Some(p) = st.nouns.first() {
+                f.text(&format!("#{}", p.id), 13.0, 600, c.text);
+                if !p.title.is_empty() {
+                    f.gap(6.0);
+                    f.text(&truncate(&p.title, 24), 12.5, 400, c.dim);
+                }
+            } else {
+                f.text("Nouns", 12.5, 400, c.dim);
             }
         }
         Island::ScreenTime => {

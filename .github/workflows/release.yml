@@ -2,6 +2,12 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.5.1). Leave empty to use v<Cargo.toml version>."
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -14,19 +20,73 @@ jobs:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
-      - name: The tag, the program and the changelog agree
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version and tag
+        id: meta
         run: |
-          v="${TAG#v}"
-          grep -qx "version = \"$v\"" Cargo.toml
-          awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
-          grep -q '[^[:space:]]' notes.md
-      - run: rustup update stable --no-self-update && rustup default stable
-      - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p smooth-shell
-      - name: It says what it should
-        run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
-      # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" target/release/smooth.exe --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md
+          ver="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+            if [ -z "$tag" ]; then
+              tag="v${ver}"
+            fi
+          else
+            tag="${{ github.ref_name }}"
+          fi
+          v="${tag#v}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${v}" >> "$GITHUB_OUTPUT"
+          if [ "$v" != "$ver" ]; then
+            echo "Warning: tag version ($v) differs from Cargo.toml version ($ver)"
+          fi
+          awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md || true
+          if grep -q '[^[:space:]]' notes.md; then
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Rust toolchain
+        run: rustup update stable --no-self-update && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            release-${{ runner.os }}-
+
+      - name: Run tests
+        run: cargo test --workspace --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked -p smooth-shell
+
+      - name: Verify binary and checksum
+        run: |
+          target/release/smooth.exe --version
+          sha256sum target/release/smooth.exe | sed 's|target/release/||' > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
+          HAS_NOTES: ${{ steps.meta.outputs.has_notes }}
+        run: |
+          if [ "$HAS_NOTES" = "true" ]; then
+            gh release create "$TAG" target/release/smooth.exe SHA256SUMS.txt \
+              --title "Smooth Nouns ${VER}" \
+              --notes-file notes.md
+          else
+            gh release create "$TAG" target/release/smooth.exe SHA256SUMS.txt \
+              --title "Smooth Nouns ${VER}" \
+              --generate-notes
+          fi

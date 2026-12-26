@@ -32,6 +32,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
+            Island::Nouns => (420.0, 422.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -132,6 +133,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
+        Island::Nouns => nouns(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -399,6 +401,91 @@ fn streak(st: &State, today: Date) -> u64 {
     // Today does not break the streak until it is over.
     let start = if n(today) > 0 { 0 } else { 1 };
     (start..400i64).take_while(|i| n(today.add(-i)) > 0).count() as u64
+}
+
+fn nouns_status_color(c: &smooth_core::color::Palette, status: &str) -> smooth_core::color::Color {
+    match status {
+        "ACTIVE" => c.accent,
+        "EXECUTED" | "QUEUED" | "SUCCEEDED" => c.good,
+        "PENDING" | "UPDATABLE" | "OBJECTION_PERIOD" => c.warn,
+        "DEFEATED" | "CANCELLED" | "VETOED" | "EXPIRED" => c.bad,
+        _ => c.dim,
+    }
+}
+
+fn nouns(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    title(ui, &mut a, "Nouns", "nouns.wtf");
+    let foot = a.cut_bottom(34.0);
+    a.cut_bottom(10.0);
+    ui.button(foot, None, "Open nouns.wtf", Kind::Normal, Act::Url("https://nouns.wtf/vote".into()));
+
+    let Some(latest) = st.nouns.first() else {
+        ui.empty(a, g::GLOBE, "Loading proposals…", "Fetching latest proposals from Nouns DAO");
+        return;
+    };
+
+    // Featured latest proposal card.
+    let card = a.cut_top(122.0);
+    a.cut_top(10.0);
+    ui.card(card);
+    let mut q = card.inset(14.0, 12.0);
+    let mut top = q.cut_top(22.0);
+    let id_text = format!("Prop #{}", latest.id);
+    let id_w = ui.p.measure(&id_text, 13.0, 600) + 10.0;
+    ui.text(&id_text, top.cut_left(id_w), 13.0, 600, c.accent);
+    if !latest.status.is_empty() {
+        let sc = nouns_status_color(&c, &latest.status);
+        let sw = ui.p.measure(&latest.status, 10.5, 600) + 14.0;
+        let pill = top.cut_left(sw).inset(0.0, 2.0);
+        ui.p.fill(pill, 6.0, sc.alpha(0.18));
+        ui.center(&latest.status, pill, 10.5, 600, sc);
+    }
+    let votes = format!("{} For · {} Against", latest.for_votes, latest.against_votes);
+    ui.right(&votes, top, 11.0, 400, c.dim);
+
+    q.cut_top(6.0);
+    let title_box = q.cut_top(42.0);
+    ui.p.text(&latest.title, title_box, smooth_compose::TextStyle { size: 14.5, weight: 600, align: smooth_compose::Align::Left, color: c.text, wrap: true });
+
+    let bot = q.cut_bottom(18.0);
+    ui.text(&format!("Proposer: {}", latest.proposer_display()), bot, 12.0, 400, c.dim);
+    let s = ui.spot(card, &format!("Prop #{}: {}", latest.id, latest.title), 16.0, Act::Url(latest.url()));
+    s.tip = Some(match &latest.proposer_ens {
+        Some(ens) => format!("{ens} ({})", latest.proposer),
+        None => format!("Proposer: {}", latest.proposer),
+    });
+
+    // Recent proposals list.
+    for p in st.nouns.iter().skip(1).take(4) {
+        let r = a.cut_top(46.0);
+        a.cut_top(6.0);
+        if r.bottom() > a.bottom() + 46.0 {
+            break;
+        }
+        ui.card(r);
+        let mut q = r.inset(12.0, 7.0);
+        let mut row1 = q.cut_top(17.0);
+        let sc = nouns_status_color(&c, &p.status);
+        let sw = ui.p.measure(&p.status, 10.0, 600) + 6.0;
+        ui.right(&p.status, row1.cut_right(sw), 10.0, 600, sc);
+        let pid = format!("#{}", p.id);
+        let pw = ui.p.measure(&pid, 12.0, 600) + 6.0;
+        ui.text(&pid, row1.cut_left(pw), 12.0, 600, c.accent);
+        ui.text(&p.title, row1, 12.0, 500, c.text);
+
+        let mut row2 = q.cut_bottom(14.0);
+        let pv = format!("{} For · {} Against", p.for_votes, p.against_votes);
+        let pvw = ui.p.measure(&pv, 10.5, 400) + 6.0;
+        ui.right(&pv, row2.cut_right(pvw), 10.5, 400, c.faint);
+        ui.text(&p.proposer_display(), row2, 10.5, 400, c.dim);
+
+        let s = ui.spot(r, &format!("Prop #{}: {}", p.id, p.title), 12.0, Act::Url(p.url()));
+        s.tip = Some(match &p.proposer_ens {
+            Some(ens) => format!("{ens} ({})", p.proposer),
+            None => format!("Proposer: {}", p.proposer),
+        });
+    }
 }
 
 fn screen(ui: &mut Ui, mut a: Rect) {
