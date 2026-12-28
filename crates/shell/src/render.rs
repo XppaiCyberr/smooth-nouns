@@ -9,7 +9,7 @@ use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Sky, Town, Weather};
+use smooth_core::feeds::{ImePlayer, ImeServer, Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::release::{Note, Release, Version};
@@ -180,7 +180,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             match name {
                 "tray-bar" => {
-                    st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ai));
+                    st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ime | Island::Ai));
                     st.tasks.retain(|t| matches!(t.id.as_str(), "Microsoft.Windows.Explorer" | "MSEdge" | "Notes"));
                     st.code = None;
                     return Some(vec![]);
@@ -489,9 +489,10 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ime, Island::Ai, Island::Disk, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
+    cfg.ime.tracked = vec!["ucup".into(), "Jevrin".into(), "OfflineBuddy".into()];
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
     let day = Date::new(2026, 5, 14);
@@ -667,6 +668,22 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     ];
     st.found = crate::jobs::Found { t3: Some(2), claude: true, ..Default::default() };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
+    st.ime = Some(ImeServer {
+        hostname: "iMe Roleplay".into(),
+        clients: 111,
+        max_clients: 2048,
+        players: vec![
+            ImePlayer { id: 85, name: "[LSPD] ucup-meletup.site".into(), ping: 24 },
+            ImePlayer { id: 86, name: "LSSDx4BarevsKi".into(), ping: 31 },
+            ImePlayer { id: 12, name: "SASP - Officer Kai".into(), ping: 19 },
+            ImePlayer { id: 3, name: "Jevrin".into(), ping: 28 },
+            ImePlayer { id: 34, name: "BOA - MARCO BELLUCI".into(), ping: 27 },
+        ],
+        lssd: 1,
+        lspd: 1,
+        sasp: 1,
+    });
+    st.ime_at = Some(st.now);
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);

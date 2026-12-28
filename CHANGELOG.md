@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.1
+
+### New
+
+- Added an **iMe** bar island and popup panel showing live iMe Roleplay server stats from Cfx.re (`xlak6de`): total players online,
+  server capacity, and live `LSSD`, `LSPD`, and `SASP` tag counts.
+- Added tracked player monitoring on the bar island and popup panel (showing online tracked player names, server IDs, and ping).
+- Added an **iMe** page in Settings to toggle the island and add, search/track from live online players, remove, or clear tracked
+  players.
+
 ## 0.6.0
 
 ### New

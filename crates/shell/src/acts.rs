@@ -376,6 +376,14 @@ impl App {
                 self.set_field(None);
                 self.set(|c| c.weather.town = Some(t));
             }
+            Act::ImeTrack(name) => {
+                self.st.drafts.insert(Field::ImePlayer, TextBox::default());
+                self.set(|c| {
+                    c.ime.add_tracked(&name);
+                });
+                self.dirty |= topic::EDIT | topic::IME | topic::VIEW;
+            }
+            Act::RefreshIme => self.later(Tick::Ime, 0),
             Act::Set(f) => self.set(|c| f(c)),
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
@@ -587,6 +595,14 @@ impl App {
                         if !c.feeds.calendars.contains(&url) {
                             c.feeds.calendars.push(url)
                         }
+                    });
+                }
+            }
+            Field::ImePlayer => {
+                if !text.is_empty() {
+                    clear(self);
+                    self.set(|c| {
+                        c.ime.add_tracked(&text);
                     });
                 }
             }

@@ -101,6 +101,7 @@ pub enum Island {
     Network,
     Ai,
     Github,
+    Ime,
     ScreenTime,
     Wallpaper,
     Tray,
@@ -118,6 +119,7 @@ impl Island {
         Island::Network,
         Island::Ai,
         Island::Github,
+        Island::Ime,
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
@@ -142,6 +144,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub ime: ImeCfg,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -284,6 +287,32 @@ pub struct Feeds {
     pub clipboard: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImeCfg {
+    /// Player names or tags tracked by the user on the iMe Roleplay server.
+    pub tracked: Vec<String>,
+}
+
+impl ImeCfg {
+    pub fn has_tracked(&self, name: &str) -> bool {
+        let name = name.trim();
+        !name.is_empty() && self.tracked.iter().any(|p| p.eq_ignore_ascii_case(name))
+    }
+    pub fn add_tracked(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() || self.has_tracked(name) {
+            return false;
+        }
+        self.tracked.push(name.to_string());
+        true
+    }
+    pub fn remove_tracked(&mut self, name: &str) {
+        let name = name.trim();
+        self.tracked.retain(|p| !p.eq_ignore_ascii_case(name));
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ai {
@@ -340,7 +369,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ime, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -435,6 +464,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            ime: section(&t, "ime"),
         };
         c.repair();
         c
@@ -462,6 +492,14 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        let mut tracked_seen = std::collections::HashSet::new();
+        self.ime.tracked = self
+            .ime
+            .tracked
+            .iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty() && tracked_seen.insert(p.to_ascii_lowercase()))
+            .collect();
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -557,5 +595,18 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn ime_tracked_players_round_trip_and_dedup() {
+        let mut c = Config::parse("[ime]\ntracked = [\"  ucup  \", \"\", \"UCUP\", \"Jevrin\"]\n");
+        assert_eq!(c.ime.tracked, ["ucup", "Jevrin"]);
+        assert!(!c.ime.add_tracked("jevrin"));
+        assert!(c.ime.add_tracked("  Marco Belluci "));
+        assert_eq!(c.ime.tracked, ["ucup", "Jevrin", "Marco Belluci"]);
+        c.ime.remove_tracked("UCUP");
+        assert_eq!(c.ime.tracked, ["Jevrin", "Marco Belluci"]);
+        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(saved.ime, c.ime);
+        assert!(saved.bar.order.contains(&Island::Ime));
     }
 }

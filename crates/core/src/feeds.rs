@@ -122,6 +122,142 @@ pub fn contributions(html: &str) -> Vec<(Date, u8, u32)> {
     out
 }
 
+/// A player currently connected to the iMe Roleplay FiveM server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImePlayer {
+    pub id: u32,
+    pub name: String,
+    pub ping: u32,
+}
+
+/// Live snapshot of the iMe Roleplay FiveM server from Cfx.re.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ImeServer {
+    pub hostname: String,
+    pub clients: u32,
+    pub max_clients: u32,
+    pub players: Vec<ImePlayer>,
+    pub lssd: u32,
+    pub lspd: u32,
+    pub sasp: u32,
+}
+
+impl ImeServer {
+    /// Players whose name contains `tag` (case-insensitive).
+    pub fn tagged(&self, tag: &str) -> Vec<&ImePlayer> {
+        let needle = tag.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            return vec![];
+        }
+        self.players.iter().filter(|p| p.name.to_ascii_lowercase().contains(&needle)).collect()
+    }
+    /// Unique players carrying any of the LSSD, LSPD, or SASP tags.
+    pub fn leo_total(&self) -> u32 {
+        self.players
+            .iter()
+            .filter(|p| {
+                let low = p.name.to_ascii_lowercase();
+                low.contains("lssd") || low.contains("lspd") || low.contains("sasp")
+            })
+            .count() as u32
+    }
+    /// Online players matching a tracked query (case-insensitive substring).
+    pub fn match_tracked(&self, query: &str) -> Vec<&ImePlayer> {
+        let needle = query.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            return vec![];
+        }
+        self.players.iter().filter(|p| p.name.to_ascii_lowercase().contains(&needle)).collect()
+    }
+    /// Deduplicated online players matching any tracked entry, in tracked list order.
+    pub fn online_tracked(&self, tracked: &[String]) -> Vec<&ImePlayer> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = vec![];
+        for q in tracked {
+            for p in self.match_tracked(q) {
+                if seen.insert(p.id) {
+                    out.push(p);
+                }
+            }
+        }
+        out
+    }
+    /// Online player suggestions matching `query` that are not already in `tracked`.
+    pub fn suggest_players(&self, query: &str, tracked: &[String], limit: usize) -> Vec<&ImePlayer> {
+        let needle = query.trim().to_ascii_lowercase();
+        if needle.is_empty() || limit == 0 {
+            return vec![];
+        }
+        let mut matches: Vec<_> = self
+            .players
+            .iter()
+            .filter(|p| {
+                let low = p.name.to_ascii_lowercase();
+                low.contains(&needle) && !tracked.iter().any(|t| t.trim().eq_ignore_ascii_case(&p.name))
+            })
+            .collect();
+        matches.sort_by(|a, b| {
+            let (al, bl) = (a.name.to_ascii_lowercase(), b.name.to_ascii_lowercase());
+            bl.starts_with(&needle).cmp(&al.starts_with(&needle)).then_with(|| al.cmp(&bl))
+        });
+        matches.truncate(limit);
+        matches
+    }
+}
+
+/// Removes FiveM `^0`–`^9` and formatting color codes from a server hostname.
+fn strip_fivem_colors(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '^' && chars.peek().is_some_and(|n| matches!(n, '0'..='9' | '*' | '_' | '~' | '=' | 'r' | 'R')) {
+            chars.next();
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Parses a Cfx.re `/api/servers/single/<id>` response.
+pub fn ime_server(json: &str) -> Option<ImeServer> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let d = v.get("Data")?.as_object()?;
+    let hostname = d.get("hostname").and_then(Value::as_str).map(strip_fivem_colors).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "iMe Roleplay".into());
+    let mut players: Vec<ImePlayer> = d
+        .get("players")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let name = p.get("name").and_then(Value::as_str)?.trim().to_string();
+            if name.is_empty() {
+                return None;
+            }
+            let id = p.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+            let ping = p.get("ping").and_then(Value::as_u64).unwrap_or(0) as u32;
+            Some(ImePlayer { id, name, ping })
+        })
+        .collect();
+    players.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    let (mut lssd, mut lspd, mut sasp) = (0u32, 0u32, 0u32);
+    for p in &players {
+        let low = p.name.to_ascii_lowercase();
+        if low.contains("lssd") {
+            lssd += 1;
+        }
+        if low.contains("lspd") {
+            lspd += 1;
+        }
+        if low.contains("sasp") {
+            sasp += 1;
+        }
+    }
+    let clients = d.get("clients").and_then(Value::as_u64).map(|n| n as u32).unwrap_or(players.len() as u32);
+    let max_clients = d.get("sv_maxclients").or_else(|| d.get("svMaxclients")).and_then(Value::as_u64).unwrap_or(0) as u32;
+    Some(ImeServer { hostname, clients, max_clients, players, lssd, lspd, sasp })
+}
+
 /// `"key" "value"` pairs anywhere in a Valve KeyValues file.
 pub fn vdf<'a>(text: &'a str, key: &str) -> Vec<&'a str> {
     text.lines()
@@ -167,5 +303,40 @@ mod tests {
     #[test]
     fn reads_steam() {
         assert_eq!(vdf("\"AppState\"\n{\n\t\"appid\"\t\t\"322170\"\n\t\"name\"\t\t\"Geometry Dash\"\n}", "name"), ["Geometry Dash"]);
+    }
+    #[test]
+    fn reads_ime_server_and_matches_tags_and_tracked() {
+        let j = r#"{"EndPoint":"xlak6de","Data":{
+            "hostname":"^1iMe ^7Roleplay",
+            "clients":5,
+            "sv_maxclients":2048,
+            "players":[
+                {"id":86,"name":"LSSDx4BarevsKi","ping":24},
+                {"id":85,"name":"[LSPD] ucup-meletup.site","ping":31},
+                {"id":12,"name":"SASP - Officer Kai","ping":18},
+                {"id":3,"name":"Jevrin","ping":28},
+                {"id":34,"name":"BOA - MARCO BELLUCI","ping":27}
+            ]
+        }}"#;
+        let s = ime_server(j).unwrap();
+        assert_eq!(s.hostname, "iMe Roleplay");
+        assert_eq!((s.clients, s.max_clients, s.players.len()), (5, 2048, 5));
+        assert_eq!((s.lssd, s.lspd, s.sasp, s.leo_total()), (1, 1, 1, 3));
+        assert_eq!(s.tagged("LSSD").len(), 1);
+        assert_eq!(s.tagged("LSPD")[0].name, "[LSPD] ucup-meletup.site");
+
+        let tracked = vec!["ucup".into(), "Jevrin".into(), "OfflineGuy".into(), "lspd".into()];
+        let online = s.online_tracked(&tracked);
+        // "lspd" also matches ucup, which is deduplicated by player id.
+        assert_eq!(online.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["[LSPD] ucup-meletup.site", "Jevrin"]);
+
+        let suggestions = s.suggest_players("je", &["Jevrin".into()], 5);
+        assert!(suggestions.is_empty());
+        let suggestions = s.suggest_players("marco", &[], 5);
+        assert_eq!(suggestions.len(), 1);
+        assert_eq!(suggestions[0].name, "BOA - MARCO BELLUCI");
+
+        assert!(ime_server("{}").is_none());
+        assert!(ime_server("not json").is_none());
     }
 }

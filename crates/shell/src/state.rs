@@ -5,7 +5,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Town, Weather};
+use smooth_core::feeds::{ImeServer, Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
@@ -84,11 +84,12 @@ pub enum Page {
     Keys,
     Ai,
     Feeds,
+    Ime,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Ime, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -109,6 +110,7 @@ pub enum Field {
     Town,
     Github,
     Calendar,
+    ImePlayer,
     /// A file or address with limits.
     Limits,
     Name,
@@ -223,6 +225,8 @@ pub enum Act {
     Reveal(String),
     Copy(String),
     Town(Town),
+    ImeTrack(String),
+    RefreshIme,
     Set(Change),
     Autostart(bool),
     Claude(Claude),
@@ -408,6 +412,8 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
+    pub ime: Option<ImeServer>,
+    pub ime_at: Option<i64>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
@@ -493,6 +499,8 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
+            ime: None,
+            ime_at: None,
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],

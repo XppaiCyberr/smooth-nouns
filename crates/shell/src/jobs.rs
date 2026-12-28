@@ -2,7 +2,7 @@
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
-use smooth_core::feeds::{self, Town, Weather};
+use smooth_core::feeds::{self, ImeServer, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
@@ -55,6 +55,7 @@ pub enum Msg {
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
+    Ime(Option<ImeServer>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -367,6 +368,16 @@ pub fn github(link: &Link, user: &str) {
         if let Ok(t) = os::web::get(&url) {
             link.send(Msg::Github(feeds::contributions(&t)));
         }
+    });
+}
+
+pub const IME_URL: &str = "https://frontend.cfx-services.net/api/servers/single/xlak6de";
+
+pub fn ime(link: &Link) {
+    let link = link.clone();
+    thread("ime", move || {
+        let server = os::web::get(IME_URL).ok().and_then(|j| feeds::ime_server(&j));
+        link.send(Msg::Ime(server));
     });
 }
 
