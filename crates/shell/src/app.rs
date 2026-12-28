@@ -677,7 +677,7 @@ impl App {
                 let wanted = self.st.cfg.bar.order.contains(&Island::Ime) || matches!(self.panel(), Some(What::Widget(Island::Ime) | What::Settings(Page::Ime)));
                 if wanted {
                     jobs::ime(&self.link);
-                    self.after(Tick::Ime, 30_000);
+                    self.after(Tick::Ime, self.st.cfg.ime.refresh_minutes as u64 * 60_000);
                 }
             }
             Tick::Limits => {
@@ -1746,7 +1746,12 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
-            What::Widget(Island::Ime) => self.after(Tick::Ime, 0),
+            What::Widget(Island::Ime) => {
+                let stale = self.st.ime_at.is_none_or(|t| util::local_now() - t >= self.st.cfg.ime.refresh_minutes as i64 * 60);
+                if stale {
+                    self.after(Tick::Ime, 0);
+                }
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -1763,7 +1768,10 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
                 if *p == Page::Ime {
-                    self.after(Tick::Ime, 0);
+                    let stale = self.st.ime_at.is_none_or(|t| util::local_now() - t >= self.st.cfg.ime.refresh_minutes as i64 * 60);
+                    if stale {
+                        self.after(Tick::Ime, 0);
+                    }
                 }
             }
             _ => {}
@@ -2205,6 +2213,10 @@ impl App {
         }
         if !was.bar.order.contains(&Island::Ime) && now.bar.order.contains(&Island::Ime) {
             self.later(Tick::Ime, 0);
+        } else if was.ime.refresh_minutes != now.ime.refresh_minutes
+            && (now.bar.order.contains(&Island::Ime) || matches!(self.panel(), Some(What::Widget(Island::Ime) | What::Settings(Page::Ime))))
+        {
+            self.later(Tick::Ime, now.ime.refresh_minutes as u64 * 60_000);
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);

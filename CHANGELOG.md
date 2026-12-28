@@ -3,6 +3,18 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.2
+
+### New
+
+- Added a configurable **Refresh every** setting (`1 min`, `5 min`, `10 min`, `15 min`, `30 min`) under **Settings → iMe → Server**,
+  defaulting to **10 minutes**.
+
+### Better
+
+- Opening the **iMe** panel or settings page now reuses cached data while fresh within your chosen refresh interval; click
+  **Refresh** anytime to fetch immediately.
+
 ## 0.6.1
 
 ### New

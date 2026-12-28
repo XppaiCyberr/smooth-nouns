@@ -287,11 +287,19 @@ pub struct Feeds {
     pub clipboard: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ImeCfg {
     /// Player names or tags tracked by the user on the iMe Roleplay server.
     pub tracked: Vec<String>,
+    /// How often to refresh live server data, in minutes.
+    pub refresh_minutes: u32,
+}
+
+impl Default for ImeCfg {
+    fn default() -> Self {
+        Self { tracked: vec![], refresh_minutes: 10 }
+    }
 }
 
 impl ImeCfg {
@@ -492,6 +500,7 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.ime.refresh_minutes = self.ime.refresh_minutes.clamp(1, 60);
         let mut tracked_seen = std::collections::HashSet::new();
         self.ime.tracked = self
             .ime
@@ -599,14 +608,18 @@ mod tests {
     #[test]
     fn ime_tracked_players_round_trip_and_dedup() {
         let mut c = Config::parse("[ime]\ntracked = [\"  ucup  \", \"\", \"UCUP\", \"Jevrin\"]\n");
+        assert_eq!(c.ime.refresh_minutes, 10);
         assert_eq!(c.ime.tracked, ["ucup", "Jevrin"]);
         assert!(!c.ime.add_tracked("jevrin"));
         assert!(c.ime.add_tracked("  Marco Belluci "));
         assert_eq!(c.ime.tracked, ["ucup", "Jevrin", "Marco Belluci"]);
         c.ime.remove_tracked("UCUP");
         assert_eq!(c.ime.tracked, ["Jevrin", "Marco Belluci"]);
+        c.ime.refresh_minutes = 5;
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert_eq!(saved.ime, c.ime);
         assert!(saved.bar.order.contains(&Island::Ime));
+        assert_eq!(Config::parse("[ime]\nrefresh_minutes = 0\n").ime.refresh_minutes, 1);
+        assert_eq!(Config::parse("[ime]\nrefresh_minutes = 999\n").ime.refresh_minutes, 60);
     }
 }

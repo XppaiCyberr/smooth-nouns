@@ -494,6 +494,11 @@ fn rows(l: &mut List, p: Page) {
                 None => ("iMe Roleplay", "Connecting to xlak6de…".to_string()),
             };
             l.button(server_name, &status, "Refresh", Act::RefreshIme);
+            l.pick(
+                "Refresh every",
+                "",
+                picks!(cfg.ime.refresh_minutes, ime.refresh_minutes; "1 min" => 1, "5 min" => 5, "10 min" => 10, "15 min" => 15, "30 min" => 30),
+            );
 
             l.section("Tracked players");
             l.field_action("Add player", "Matches part of a player name (case-insensitive)", Field::ImePlayer, "Player name or tag", "Add", Act::Submit(Field::ImePlayer));
