@@ -4,7 +4,9 @@ use serde_json::Value;
 use std::fmt;
 
 /// Where releases come from.
-pub const REPO: &str = "fursonek/smooth";
+pub const REPO: &str = "XppaiCyberr/smooth-nouns";
+/// Tag prefix for releases built from the `ime` branch so other branches' releases are ignored.
+pub const TAG_PREFIX: &str = "ime-";
 /// The file of a release that is the program.
 const FILE: &str = "smooth.exe";
 /// Nothing this program has a reason to be bigger than.
@@ -50,29 +52,41 @@ pub struct Release {
     pub page: String,
 }
 
-/// The answer of `/repos/…/releases/latest`. A release that lacks anything needed to check the file is none.
-pub fn read(json: &str) -> Option<Release> {
-    let v: Value = serde_json::from_str(json).ok()?;
+fn read_value(v: &Value) -> Option<Release> {
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
         return None;
     }
+    let tag = text(v, "tag_name");
+    let ver = tag.strip_prefix(TAG_PREFIX)?;
     let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
     let digest = text(file, "digest").to_lowercase();
     let r = Release {
-        version: Version::parse(&text(&v, "tag_name"))?,
-        notes: notes(&text(&v, "body")),
+        version: Version::parse(ver)?,
+        notes: notes(&text(v, "body")),
         url: text(file, "browser_download_url"),
         api: text(file, "url"),
         size: file.get("size")?.as_u64()?,
         sum: digest.strip_prefix("sha256:")?.into(),
-        page: text(&v, "html_url"),
+        page: text(v, "html_url"),
     };
     let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
         && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))
         && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
     (ours && whole).then_some(r)
+}
+
+/// A single GitHub release object matching this branch. A release that lacks anything needed to check the file is none.
+pub fn read(json: &str) -> Option<Release> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    read_value(&v)
+}
+
+/// The newest valid release for this branch from `/repos/…/releases`.
+pub fn read_latest(json: &str) -> Option<Release> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    v.as_array()?.iter().filter_map(read_value).max_by_key(|r| r.version)
 }
 
 /// The Markdown of a release as plain lines.
@@ -153,16 +167,20 @@ impl Memory {
 mod tests {
     use super::*;
 
-    fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
-        let mut v = serde_json::json!({
-            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/fursonek/smooth/releases/tag/v0.3.0",
+    fn release_json(tag: &str) -> Value {
+        serde_json::json!({
+            "tag_name": tag, "draft": false, "prerelease": false, "html_url": format!("https://github.com/{REPO}/releases/tag/{tag}"),
             "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n",
             "assets": [{
                 "name": "smooth.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
-                "url": "https://api.github.com/repos/fursonek/smooth/releases/assets/1",
-                "browser_download_url": "https://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe",
+                "url": format!("https://api.github.com/repos/{REPO}/releases/assets/1"),
+                "browser_download_url": format!("https://github.com/{REPO}/releases/download/{tag}/smooth.exe"),
             }],
-        });
+        })
+    }
+
+    fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
+        let mut v = release_json("ime-v0.6.1");
         change(&mut v);
         read(&v.to_string())
     }
@@ -180,20 +198,34 @@ mod tests {
     #[test]
     fn a_release() {
         let r = answer(|_| {}).unwrap();
-        assert_eq!((r.version, r.size), (Version(0, 3, 0), 3_000_000));
+        assert_eq!((r.version, r.size), (Version(0, 6, 1), 3_000_000));
         assert!(r.sum.starts_with("ba7816bf"));
         assert_eq!(r.notes, [Note::Head("New".into()), Note::Item("Updates from the program itself, with notes".into()), Note::Item("Second".into()), Note::Text("Thanks!".into())]);
+    }
+    #[test]
+    fn read_latest_only_picks_ime_branch_releases() {
+        let list = serde_json::json!([
+            release_json("v0.9.0"),
+            release_json("ime-v0.6.1"),
+            release_json("ime-v0.6.2"),
+            release_json("v0.5.1"),
+        ]);
+        let r = read_latest(&list.to_string()).unwrap();
+        assert_eq!(r.version, Version(0, 6, 2));
+        let only_other = serde_json::json!([release_json("v0.9.0"), release_json("v0.5.1")]);
+        assert_eq!(read_latest(&only_other.to_string()), None);
     }
     /// Whatever cannot be checked, or comes from somewhere else, is not offered.
     #[test]
     fn not_a_release() {
+        assert_eq!(answer(|v| v["tag_name"] = "v0.6.1".into()), None);
         assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
         assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth-arm64.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/fursonek/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/fursonek/smooth/releases/download/ime-v0.6.1/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = format!("http://github.com/{REPO}/releases/download/ime-v0.6.1/smooth.exe").into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
     }
     #[test]

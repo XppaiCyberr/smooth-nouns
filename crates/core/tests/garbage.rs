@@ -74,9 +74,16 @@ fn network_answers() {
 fn releases() {
     feed(
         &[
-            r##"{"tag_name":"v0.3.0","html_url":"https://github.com/fursonek/smooth/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"smooth.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/fursonek/smooth/releases/assets/1","browser_download_url":"https://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe"}]}"##,
+            r##"[{"tag_name":"ime-v0.6.1","html_url":"https://github.com/XppaiCyberr/smooth-nouns/releases/tag/ime-v0.6.1","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"smooth.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/XppaiCyberr/smooth-nouns/releases/assets/1","browser_download_url":"https://github.com/XppaiCyberr/smooth-nouns/releases/download/ime-v0.6.1/smooth.exe"}]}]"##,
         ],
-        |t| drop(release::read(t)),
+        |t| {
+            drop(release::read(t));
+            drop(release::read_latest(t));
+        },
+    );
+    feed(
+        &[r#"{"EndPoint":"xlak6de","Data":{"hostname":"^1iMe","clients":1,"sv_maxclients":2048,"players":[{"id":1,"name":"[LSPD] ucup","ping":20}]}}"#],
+        |t| drop(feeds::ime_server(t)),
     );
 }
 
