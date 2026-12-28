@@ -110,6 +110,7 @@ pub enum Field {
     Town,
     Github,
     Calendar,
+    ImeServer,
     ImePlayer,
     /// A file or address with limits.
     Limits,

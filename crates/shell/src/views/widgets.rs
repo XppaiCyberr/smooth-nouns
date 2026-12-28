@@ -37,9 +37,9 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
                     PAD * 2.0 + 30.0 + 170.0 + 44.0
                 } else {
                     let list = if st.cfg.ime.tracked.is_empty() { 104.0 } else { (ime_tracked_rows(st).len().max(1) as f32 * IME_ROW).clamp(IME_ROW, 220.0) };
-                    PAD * 2.0 + 30.0 + 76.0 + 72.0 + 28.0 + list + 44.0
+                    PAD * 2.0 + 30.0 + 76.0 + 64.0 + 54.0 + 28.0 + list + 44.0
                 };
-                (412.0, h.min(max))
+                (420.0, h.min(max))
             }
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
@@ -452,10 +452,14 @@ fn ime(ui: &mut Ui, mut a: Rect) {
 
     let foot = a.cut_bottom(34.0);
     a.cut_bottom(10.0);
-    ui.button(foot, None, "Manage tracked players", Kind::Normal, Act::Open(What::Settings(Page::Ime)));
+    let cols = foot.columns(2, 8.0);
+    let connect_url = st.cfg.ime.connect_url();
+    let connect_tip = connect_url.clone();
+    ui.button(cols[0], Some(g::PLAY), "Connect", Kind::Primary, Act::Url(connect_url)).tip = Some(connect_tip);
+    ui.button(cols[1], Some(g::SETTINGS), "Manage tracked", Kind::Normal, Act::Open(What::Settings(Page::Ime)));
 
     let Some(s) = &st.ime else {
-        ui.empty(a, g::GLOBE, "Connecting to iMe…", "Fetching live player list from Cfx.re");
+        ui.empty(a, g::GLOBE, "Connecting to server…", &format!("Fetching live player list for {}", st.cfg.ime.server));
         return;
     };
 
@@ -490,14 +494,14 @@ fn ime(ui: &mut Ui, mut a: Rect) {
     ui.center(&leo_label, pill, 11.0, 600, leo_col);
 
     // LSSD / LSPD / SASP department cards.
-    let depts = a.cut_top(58.0).columns(3, 8.0);
-    a.cut_top(14.0);
+    let depts = a.cut_top(56.0).columns(3, 8.0);
+    a.cut_top(8.0);
     for (r, (tag, count)) in depts.into_iter().zip([("LSSD", s.lssd), ("LSPD", s.lspd), ("SASP", s.sasp)]) {
         ui.card(r);
         let col = if count > 0 { c.accent } else { c.faint };
-        ui.p.circle(r.right() - 14.0, r.y + 15.0, 3.0, if count > 0 { c.accent } else { c.track });
-        ui.text(&count.to_string(), rect(r.x + 13.0, r.y + 7.0, r.w - 30.0, 26.0), 20.0, 600, col);
-        ui.text(tag, rect(r.x + 13.0, r.y + 34.0, r.w - 20.0, 16.0), 11.5, 600, c.dim);
+        ui.p.circle(r.right() - 14.0, r.y + 14.0, 3.0, if count > 0 { c.accent } else { c.track });
+        ui.text(&count.to_string(), rect(r.x + 13.0, r.y + 6.0, r.w - 30.0, 26.0), 20.0, 600, col);
+        ui.text(tag, rect(r.x + 13.0, r.y + 33.0, r.w - 20.0, 16.0), 11.5, 600, c.dim);
         let list = s.tagged(tag);
         let tip = if list.is_empty() {
             format!("No {tag} online")
@@ -506,6 +510,29 @@ fn ime(ui: &mut Ui, mut a: Rect) {
         };
         let act = if list.is_empty() { Act::None } else { Act::Copy(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
         ui.spot(r, &format!("{tag} {count}"), 16.0, act).tip = Some(tip);
+    }
+
+    // MEDIC / GOV agency cards.
+    let agencies = a.cut_top(40.0).columns(2, 8.0);
+    a.cut_top(14.0);
+    for (r, (tag, count, tint)) in agencies.into_iter().zip([("MEDIC", s.medic, c.good), ("GOV", s.gov, c.warn)]) {
+        ui.p.fill(r, 12.0, c.card);
+        let mut q = r.inset(13.0, 0.0);
+        let dot = q.cut_left(12.0);
+        ui.p.circle(dot.cx(), dot.cy(), 3.2, if count > 0 { tint } else { c.track });
+        q.cut_left(6.0);
+        let num = count.to_string();
+        let nw = ui.p.measure(&num, 15.0, 600) + 4.0;
+        ui.right(&num, q.cut_right(nw), 15.0, 600, if count > 0 { tint } else { c.faint });
+        ui.text(tag, q, 12.0, 600, c.dim);
+        let list = s.tagged(tag);
+        let tip = if list.is_empty() {
+            format!("No {tag} online")
+        } else {
+            format!("{tag}: {}", list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "))
+        };
+        let act = if list.is_empty() { Act::None } else { Act::Copy(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
+        ui.spot(r, &format!("{tag} {count}"), 12.0, act).tip = Some(tip);
     }
 
     // Tracked players header + scrollable list.

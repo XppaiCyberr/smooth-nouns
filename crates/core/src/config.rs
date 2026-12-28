@@ -49,6 +49,10 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(
+    /// How much of the iMe server status the bar island shows.
+    ImeBar { Detailed, Compact }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -287,22 +291,50 @@ pub struct Feeds {
     pub clipboard: bool,
 }
 
+/// Default Cfx.re server join code for iMe Roleplay.
+pub const DEFAULT_IME_SERVER: &str = "xlak6de";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ImeCfg {
-    /// Player names or tags tracked by the user on the iMe Roleplay server.
+    /// Cfx.re server join code (e.g. `xlak6de`).
+    pub server: String,
+    /// Player names or tags tracked by the user on the server.
     pub tracked: Vec<String>,
     /// How often to refresh live server data, in minutes.
     pub refresh_minutes: u32,
+    /// Show a pill notification when tracked players join or leave.
+    pub notify: bool,
+    /// How much detail the bar island shows.
+    pub bar: ImeBar,
 }
 
 impl Default for ImeCfg {
     fn default() -> Self {
-        Self { tracked: vec![], refresh_minutes: 10 }
+        Self {
+            server: DEFAULT_IME_SERVER.into(),
+            tracked: vec![],
+            refresh_minutes: 10,
+            notify: true,
+            bar: ImeBar::Detailed,
+        }
     }
 }
 
 impl ImeCfg {
+    /// Extracts a clean Cfx.re server join code from a raw code or join URL.
+    pub fn normalize_server(raw: &str) -> String {
+        let stripped = raw.trim().split(['?', '#']).next().unwrap_or("").trim_end_matches('/');
+        let last = stripped.rsplit('/').next().unwrap_or("");
+        let code: String = last.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect::<String>().to_ascii_lowercase();
+        if code.is_empty() { DEFAULT_IME_SERVER.into() } else { code }
+    }
+    pub fn api_url(&self) -> String {
+        format!("https://frontend.cfx-services.net/api/servers/single/{}", Self::normalize_server(&self.server))
+    }
+    pub fn connect_url(&self) -> String {
+        format!("fivem://connect/{}", Self::normalize_server(&self.server))
+    }
     pub fn has_tracked(&self, name: &str) -> bool {
         let name = name.trim();
         !name.is_empty() && self.tracked.iter().any(|p| p.eq_ignore_ascii_case(name))
@@ -500,6 +532,7 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.ime.server = ImeCfg::normalize_server(&self.ime.server);
         self.ime.refresh_minutes = self.ime.refresh_minutes.clamp(1, 60);
         let mut tracked_seen = std::collections::HashSet::new();
         self.ime.tracked = self
@@ -608,7 +641,7 @@ mod tests {
     #[test]
     fn ime_tracked_players_round_trip_and_dedup() {
         let mut c = Config::parse("[ime]\ntracked = [\"  ucup  \", \"\", \"UCUP\", \"Jevrin\"]\n");
-        assert_eq!(c.ime.refresh_minutes, 10);
+        assert_eq!((c.ime.server.as_str(), c.ime.refresh_minutes, c.ime.notify, c.ime.bar), (DEFAULT_IME_SERVER, 10, true, ImeBar::Detailed));
         assert_eq!(c.ime.tracked, ["ucup", "Jevrin"]);
         assert!(!c.ime.add_tracked("jevrin"));
         assert!(c.ime.add_tracked("  Marco Belluci "));
@@ -616,10 +649,18 @@ mod tests {
         c.ime.remove_tracked("UCUP");
         assert_eq!(c.ime.tracked, ["Jevrin", "Marco Belluci"]);
         c.ime.refresh_minutes = 5;
+        c.ime.notify = false;
+        c.ime.bar = ImeBar::Compact;
+        c.ime.server = "https://cfx.re/join/AbCd12/?foo=1".into();
+        c.repair();
+        assert_eq!(c.ime.server, "abcd12");
+        assert_eq!(c.ime.connect_url(), "fivem://connect/abcd12");
+        assert_eq!(c.ime.api_url(), "https://frontend.cfx-services.net/api/servers/single/abcd12");
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert_eq!(saved.ime, c.ime);
         assert!(saved.bar.order.contains(&Island::Ime));
-        assert_eq!(Config::parse("[ime]\nrefresh_minutes = 0\n").ime.refresh_minutes, 1);
+        assert_eq!(Config::parse("[ime]\nrefresh_minutes = 0\nserver = \"   \"\n").ime.refresh_minutes, 1);
+        assert_eq!(Config::parse("[ime]\nrefresh_minutes = 999\nserver = \"fivem://connect/XLAK6DE\"\n").ime.server, "xlak6de");
         assert_eq!(Config::parse("[ime]\nrefresh_minutes = 999\n").ime.refresh_minutes, 60);
     }
 }

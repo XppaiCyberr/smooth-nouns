@@ -478,7 +478,7 @@ fn rows(l: &mut List, p: Page) {
             let on = cfg.bar.order.contains(&Island::Ime);
             l.switch(
                 tr("Show this island"),
-                "Displays total players, LSSD/LSPD/SASP counts, and tracked players on the bar",
+                "Displays total players, LEO/MEDIC/GOV counts, and tracked players on the bar",
                 on,
                 Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ime) } else { c.bar.order.push(Island::Ime) })),
             );
@@ -486,19 +486,22 @@ fn rows(l: &mut List, p: Page) {
                 Some(s) => (
                     s.hostname.as_str(),
                     if s.max_clients > 0 {
-                        format!("{} / {} online · LSSD {} · LSPD {} · SASP {}", s.clients, s.max_clients, s.lssd, s.lspd, s.sasp)
+                        format!("{} / {} · LSSD {} · LSPD {} · SASP {} · MED {} · GOV {}", s.clients, s.max_clients, s.lssd, s.lspd, s.sasp, s.medic, s.gov)
                     } else {
-                        format!("{} online · LSSD {} · LSPD {} · SASP {}", s.clients, s.lssd, s.lspd, s.sasp)
+                        format!("{} online · LSSD {} · LSPD {} · SASP {} · MED {} · GOV {}", s.clients, s.lssd, s.lspd, s.sasp, s.medic, s.gov)
                     },
                 ),
-                None => ("iMe Roleplay", "Connecting to xlak6de…".to_string()),
+                None => ("iMe Roleplay", format!("Connecting to {}…", cfg.ime.server)),
             };
             l.button(server_name, &status, "Refresh", Act::RefreshIme);
+            l.field("Server code", "Cfx.re join code or link (default xlak6de)", Field::ImeServer, DEFAULT_IME_SERVER);
+            l.pick("Bar style", "", picks!(cfg.ime.bar, ime.bar; "Detailed" => ImeBar::Detailed, "Compact" => ImeBar::Compact));
             l.pick(
                 "Refresh every",
                 "",
                 picks!(cfg.ime.refresh_minutes, ime.refresh_minutes; "1 min" => 1, "5 min" => 5, "10 min" => 10, "15 min" => 15, "30 min" => 30),
             );
+            l.toggle("Tracked player alerts", "Notify in the pill when tracked players join or leave", cfg.ime.notify, |c| c.ime.notify ^= true);
 
             l.section("Tracked players");
             l.field_action("Add player", "Matches part of a player name (case-insensitive)", Field::ImePlayer, "Player name or tag", "Add", Act::Submit(Field::ImePlayer));

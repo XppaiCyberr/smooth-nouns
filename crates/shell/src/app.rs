@@ -676,7 +676,7 @@ impl App {
             Tick::Ime => {
                 let wanted = self.st.cfg.bar.order.contains(&Island::Ime) || matches!(self.panel(), Some(What::Widget(Island::Ime) | What::Settings(Page::Ime)));
                 if wanted {
-                    jobs::ime(&self.link);
+                    jobs::ime(&self.link, &self.st.cfg.ime.server);
                     self.after(Tick::Ime, self.st.cfg.ime.refresh_minutes as u64 * 60_000);
                 }
             }
@@ -1119,18 +1119,33 @@ impl App {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
             }
-            Msg::Ime(server) => match server {
-                Some(s) => {
-                    st.ime = Some(s);
-                    st.ime_at = Some(util::local_now());
-                    self.dirty |= topic::IME;
+            Msg::Ime(code, server) => {
+                if code != st.cfg.ime.server {
+                    return;
                 }
-                None => {
-                    if st.ime.is_none() {
-                        self.later(Tick::Ime, 15_000);
+                match server {
+                    Some(s) => {
+                        let alert = st
+                            .ime
+                            .as_ref()
+                            .filter(|_| st.cfg.ime.notify && !st.cfg.ime.tracked.is_empty())
+                            .and_then(|prev| ime_alert(prev, &s, &st.cfg.ime.tracked));
+                        st.ime = Some(s);
+                        st.ime_at = Some(util::local_now());
+                        self.dirty |= topic::IME;
+                        if let Some((title, body)) = alert {
+                            if !self.quiet() {
+                                self.say(&title, &body);
+                            }
+                        }
+                    }
+                    None => {
+                        if st.ime.is_none() {
+                            self.later(Tick::Ime, 15_000);
+                        }
                     }
                 }
-            },
+            }
             Msg::Limits(accounts, found) => {
                 if st.found.codex_since != found.codex_since {
                     // A new account's lower usage is not a reset of the previous plan.
@@ -1762,7 +1777,7 @@ impl App {
             }
             What::Settings(p) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::ImeServer, &c.ime.server)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -2211,7 +2226,11 @@ impl App {
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if !was.bar.order.contains(&Island::Ime) && now.bar.order.contains(&Island::Ime) {
+        if was.ime.server != now.ime.server {
+            self.st.ime = None;
+            self.st.ime_at = None;
+            self.later(Tick::Ime, 0);
+        } else if !was.bar.order.contains(&Island::Ime) && now.bar.order.contains(&Island::Ime) {
             self.later(Tick::Ime, 0);
         } else if was.ime.refresh_minutes != now.ime.refresh_minutes
             && (now.bar.order.contains(&Island::Ime) || matches!(self.panel(), Some(What::Widget(Island::Ime) | What::Settings(Page::Ime))))
@@ -2300,6 +2319,26 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
     (listening && playing).then_some(incoming)
 }
 
+/// Formats a pill toast when tracked players join or leave between refreshes.
+fn ime_alert(prev: &smooth_core::feeds::ImeServer, next: &smooth_core::feeds::ImeServer, tracked: &[String]) -> Option<(String, String)> {
+    let (joined, left) = smooth_core::feeds::ime_tracked_diff(prev, next, tracked);
+    if joined.is_empty() && left.is_empty() {
+        return None;
+    }
+    let join_list: Vec<String> = joined.iter().map(|p| format!("{} (#{})", p.name, p.id)).collect();
+    let left_list: Vec<String> = left.iter().map(|p| p.name.clone()).collect();
+    Some(match (join_list.as_slice(), left_list.as_slice()) {
+        ([one], []) => (
+            format!("{one} joined {}", next.hostname),
+            format!("{} online · LEO {} · MEDIC {} · GOV {}", next.clients, next.leo_total(), next.medic, next.gov),
+        ),
+        (many, []) => (format!("{} tracked players joined {}", many.len(), next.hostname), many.join(", ")),
+        ([], [one]) => (format!("{one} left {}", next.hostname), format!("{} online", next.clients)),
+        ([], many) => (format!("{} tracked players left {}", many.len(), next.hostname), many.join(", ")),
+        (j, l) => (format!("{} · Tracked players", next.hostname), format!("Joined: {} · Left: {}", j.join(", "), l.join(", "))),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2347,6 +2386,25 @@ mod tests {
 
         assert!(power_source_changed(None, dc));
         assert!(power_source_changed(dc, None));
+    }
+
+    #[test]
+    fn ime_alert_reports_tracked_joins_and_leaves() {
+        use smooth_core::feeds::{ImePlayer, ImeServer};
+        let p = |id, name: &str| ImePlayer { id, name: name.into(), ping: 20 };
+        let s1 = ImeServer { hostname: "iMe Roleplay".into(), clients: 100, max_clients: 2048, players: vec![p(1, "Jevrin")], lssd: 1, lspd: 0, sasp: 0, medic: 2, gov: 1 };
+        let s2 = ImeServer { players: vec![p(1, "Jevrin"), p(2, "[LSPD] ucup")], ..s1.clone() };
+        let s3 = ImeServer { players: vec![p(2, "[LSPD] ucup")], ..s1.clone() };
+        let tracked = vec!["Jevrin".into(), "ucup".into()];
+        assert_eq!(ime_alert(&s1, &s1, &tracked), None);
+        let (title, body) = ime_alert(&s1, &s2, &tracked).unwrap();
+        assert!(title.contains("[LSPD] ucup (#2) joined iMe Roleplay"));
+        assert!(body.contains("MEDIC 2") && body.contains("GOV 1"));
+        let (title, _) = ime_alert(&s2, &s3, &tracked).unwrap();
+        assert!(title.contains("Jevrin left iMe Roleplay"));
+        let (title, body) = ime_alert(&s1, &s3, &tracked).unwrap();
+        assert!(title.contains("Tracked players"));
+        assert!(body.contains("Joined: [LSPD] ucup (#2)") && body.contains("Left: Jevrin"));
     }
 
     #[test]

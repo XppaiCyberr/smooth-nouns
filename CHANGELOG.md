@@ -3,6 +3,18 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.3
+
+### New
+
+- Added **MEDIC** (`MEDIC`/`EMS`) and **GOV** tag counts to the iMe bar island, popup panel, and settings summary (hover agency cards
+  to see online players, click to copy).
+- Added **Tracked player alerts** in **Settings → iMe** to show a Smooth pill notification whenever a tracked player joins or leaves
+  the server (respecting Do Not Disturb).
+- Added a one-click **Connect** button (`fivem://connect/…`) in the iMe popup panel and an editable **Server code** setting
+  (defaulting to `xlak6de`, also accepting full Cfx.re or FiveM join links).
+- Added a **Bar style** option (`Detailed` vs `Compact`) under **Settings → iMe**.
+
 ## 0.6.2
 
 ### New

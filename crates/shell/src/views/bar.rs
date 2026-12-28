@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, ImeBar, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -105,7 +105,10 @@ fn detail(st: &State, i: Island) -> String {
         Island::Ime => match &st.ime {
             Some(s) => {
                 let tracked = s.online_tracked(&st.cfg.ime.tracked);
-                let mut parts = vec![format!("{} · {} players · LSSD {} · LSPD {} · SASP {}", s.hostname, s.clients, s.lssd, s.lspd, s.sasp)];
+                let mut parts = vec![format!(
+                    "{} · {} players · LSSD {} · LSPD {} · SASP {} · MEDIC {} · GOV {}",
+                    s.hostname, s.clients, s.lssd, s.lspd, s.sasp, s.medic, s.gov
+                )];
                 if !tracked.is_empty() {
                     parts.push(tracked.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
                 } else if !st.cfg.ime.tracked.is_empty() {
@@ -443,24 +446,62 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(8.0);
                 f.add(1.0, |ui, r| ui.p.fill(rect(r.x, 11.0, 1.0, r.h - 22.0), 0.5, c.line));
                 f.gap(8.0);
-                for (idx, (tag, count)) in [("LSSD", s.lssd), ("LSPD", s.lspd), ("SASP", s.sasp)].into_iter().enumerate() {
-                    if idx > 0 {
-                        f.gap(9.0);
-                    }
-                    f.text(tag, 11.0, 600, if count > 0 { c.dim } else { c.faint });
-                    f.gap(4.0);
-                    f.text(&count.to_string(), 12.5, 600, if count > 0 { c.accent } else { c.faint });
-                }
                 let online = s.online_tracked(&st.cfg.ime.tracked);
-                if !online.is_empty() {
-                    f.gap(8.0);
-                    f.add(1.0, |ui, r| ui.p.fill(rect(r.x, 11.0, 1.0, r.h - 22.0), 0.5, c.line));
-                    f.gap(8.0);
-                    f.add(7.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.2, c.good));
-                    f.gap(5.0);
-                    let names = ime_bar_names(&online, |t| f.sh.measure(t, 12.5, 600, None).0, 190.0);
-                    let w = (f.sh.measure(&names, 12.5, 600, None).0.ceil() + 1.0).min(190.0);
-                    f.add(w, |ui, r| ui.text(&names, r, 12.5, 600, c.text));
+                match st.cfg.ime.bar {
+                    ImeBar::Compact => {
+                        for (idx, (tag, count, col)) in [
+                            ("LEO", s.leo_total(), c.accent),
+                            ("MED", s.medic, c.good),
+                            ("GOV", s.gov, c.warn),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            if idx > 0 {
+                                f.gap(8.0);
+                            }
+                            f.text(tag, 11.0, 600, if count > 0 { c.dim } else { c.faint });
+                            f.gap(4.0);
+                            f.text(&count.to_string(), 12.5, 600, if count > 0 { col } else { c.faint });
+                        }
+                        if !online.is_empty() {
+                            f.gap(8.0);
+                            f.add(1.0, |ui, r| ui.p.fill(rect(r.x, 11.0, 1.0, r.h - 22.0), 0.5, c.line));
+                            f.gap(8.0);
+                            f.add(7.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.2, c.good));
+                            f.gap(4.0);
+                            f.text(&online.len().to_string(), 12.5, 600, c.text);
+                        }
+                    }
+                    ImeBar::Detailed => {
+                        for (idx, (tag, count, col)) in [
+                            ("LSSD", s.lssd, c.accent),
+                            ("LSPD", s.lspd, c.accent),
+                            ("SASP", s.sasp, c.accent),
+                            ("MED", s.medic, c.good),
+                            ("GOV", s.gov, c.warn),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            if idx > 0 {
+                                f.gap(8.0);
+                            }
+                            f.text(tag, 11.0, 600, if count > 0 { c.dim } else { c.faint });
+                            f.gap(4.0);
+                            f.text(&count.to_string(), 12.5, 600, if count > 0 { col } else { c.faint });
+                        }
+                        if !online.is_empty() {
+                            f.gap(8.0);
+                            f.add(1.0, |ui, r| ui.p.fill(rect(r.x, 11.0, 1.0, r.h - 22.0), 0.5, c.line));
+                            f.gap(8.0);
+                            f.add(7.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.2, c.good));
+                            f.gap(5.0);
+                            let names = ime_bar_names(&online, |t| f.sh.measure(t, 12.5, 600, None).0, 180.0);
+                            let w = (f.sh.measure(&names, 12.5, 600, None).0.ceil() + 1.0).min(180.0);
+                            f.add(w, |ui, r| ui.text(&names, r, 12.5, 600, c.text));
+                        }
+                    }
                 }
             }
             None => {

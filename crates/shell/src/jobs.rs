@@ -55,7 +55,7 @@ pub enum Msg {
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
-    Ime(Option<ImeServer>),
+    Ime(String, Option<ImeServer>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -371,13 +371,13 @@ pub fn github(link: &Link, user: &str) {
     });
 }
 
-pub const IME_URL: &str = "https://frontend.cfx-services.net/api/servers/single/xlak6de";
-
-pub fn ime(link: &Link) {
+pub fn ime(link: &Link, server: &str) {
+    let code = smooth_core::config::ImeCfg::normalize_server(server);
+    let url = format!("https://frontend.cfx-services.net/api/servers/single/{code}");
     let link = link.clone();
     thread("ime", move || {
-        let server = os::web::get(IME_URL).ok().and_then(|j| feeds::ime_server(&j));
-        link.send(Msg::Ime(server));
+        let data = os::web::get(&url).ok().and_then(|j| feeds::ime_server(&j));
+        link.send(Msg::Ime(code, data));
     });
 }
 

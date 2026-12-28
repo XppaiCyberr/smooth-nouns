@@ -623,7 +623,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::ImeServer => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -637,6 +637,11 @@ impl App {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.github = name)
+            }
+            Field::ImeServer => {
+                let code = smooth_core::config::ImeCfg::normalize_server(&t);
+                self.st.drafts.insert(Field::ImeServer, TextBox::new(&code));
+                self.set(|c| c.ime.server = code);
             }
             _ => {}
         }
