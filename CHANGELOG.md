@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.3
+
+### iMe
+
+- Hovering any iMe agency tag (`LSSD`, `LSPD`, `SASP`, `MEDIC`, `GOV`, or `LEO`) on the bar or in the iMe popup now displays online players vertically, one player per line.
+
 ## 0.7.2
 
 ### iMe
