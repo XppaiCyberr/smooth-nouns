@@ -949,8 +949,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.text(&s.clients.to_string(), 13.0, 600, c.text);
                 f.gap(4.0);
                 let leo = s.leo_total();
+                let leo_from = f.x;
                 f.text("LEO", 9.5, 600, if leo > 0 { c.dim } else { c.faint });
                 f.text(&leo.to_string(), 12.0, 600, if leo > 0 { c.accent } else { c.faint });
+                let leo_r = f.since(leo_from, 4.0);
+                if let Some(ui) = &mut f.ui {
+                    let spot = ui.spot(leo_r, &format!("LEO {leo}"), 10.0, Act::Toggle(What::Widget(Island::Ime)));
+                    spot.alt = Act::Open(What::Menu(Menu::Bar));
+                    spot.tip = Some(super::widgets::ime_tag_tip("LEO", &s.leo_players()));
+                }
                 let online = s.online_tracked(&st.cfg.ime.tracked);
                 if !online.is_empty() {
                     f.gap(4.0);
@@ -974,15 +981,30 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.add(1.0, |ui, r| ui.p.fill(rect(r.x, 11.0, 1.0, r.h - 22.0), 0.5, c.line));
                 f.gap(8.0);
                 let online = s.online_tracked(&st.cfg.ime.tracked);
+                let tag_spot = |f: &mut Flow, short: &str, label: &str, count: u32, col: Color, players: Vec<&smooth_core::feeds::ImePlayer>| {
+                    let from = f.x;
+                    f.text(short, 11.0, 600, if count > 0 { c.dim } else { c.faint });
+                    f.gap(4.0);
+                    f.text(&count.to_string(), 12.5, 600, if count > 0 { col } else { c.faint });
+                    let end = f.x;
+                    if let Some(ui) = &mut f.ui {
+                        let r = rect((from - 4.0).max(0.0), 4.0, (end - from) + 8.0, H - 8.0);
+                        let spot = ui.spot(r, &format!("{label} {count}"), 10.0, Act::Toggle(What::Widget(Island::Ime)));
+                        spot.alt = Act::Open(What::Menu(Menu::Bar));
+                        spot.tip = Some(super::widgets::ime_tag_tip(label, &players));
+                    }
+                };
                 match st.cfg.ime.bar {
                     ImeBar::Compact => {
-                        for (idx, (tag, count, col)) in [("LEO", s.leo_total(), c.accent), ("MED", s.medic, c.good), ("GOV", s.gov, c.warn)].into_iter().enumerate() {
+                        for (idx, (short, label, count, col, players)) in
+                            [("LEO", "LEO", s.leo_total(), c.accent, s.leo_players()), ("MED", "MEDIC", s.medic, c.good, s.tagged("MEDIC")), ("GOV", "GOV", s.gov, c.warn, s.tagged("GOV"))]
+                                .into_iter()
+                                .enumerate()
+                        {
                             if idx > 0 {
                                 f.gap(8.0);
                             }
-                            f.text(tag, 11.0, 600, if count > 0 { c.dim } else { c.faint });
-                            f.gap(4.0);
-                            f.text(&count.to_string(), 12.5, 600, if count > 0 { col } else { c.faint });
+                            tag_spot(f, short, label, count, col, players);
                         }
                         if !online.is_empty() {
                             f.gap(8.0);
@@ -994,15 +1016,20 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                         }
                     }
                     ImeBar::Detailed => {
-                        for (idx, (tag, count, col)) in
-                            [("LSSD", s.lssd, c.accent), ("LSPD", s.lspd, c.accent), ("SASP", s.sasp, c.accent), ("MED", s.medic, c.good), ("GOV", s.gov, c.warn)].into_iter().enumerate()
+                        for (idx, (short, label, count, col, players)) in [
+                            ("LSSD", "LSSD", s.lssd, c.accent, s.tagged("LSSD")),
+                            ("LSPD", "LSPD", s.lspd, c.accent, s.tagged("LSPD")),
+                            ("SASP", "SASP", s.sasp, c.accent, s.tagged("SASP")),
+                            ("MED", "MEDIC", s.medic, c.good, s.tagged("MEDIC")),
+                            ("GOV", "GOV", s.gov, c.warn, s.tagged("GOV")),
+                        ]
+                        .into_iter()
+                        .enumerate()
                         {
                             if idx > 0 {
                                 f.gap(8.0);
                             }
-                            f.text(tag, 11.0, 600, if count > 0 { c.dim } else { c.faint });
-                            f.gap(4.0);
-                            f.text(&count.to_string(), 12.5, 600, if count > 0 { col } else { c.faint });
+                            tag_spot(f, short, label, count, col, players);
                         }
                         if !online.is_empty() {
                             f.gap(8.0);

@@ -220,7 +220,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
         What::Note => note::size(st, sh),
-        What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
+        What::Tip(t) => tip_size(sh, ctx, t),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
     }
@@ -233,6 +233,24 @@ pub fn flows(a: &What, b: &What) -> bool {
 /// A tip that names a colour shows it too.
 fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
+}
+
+const TIP_LINE: f32 = 18.0;
+const TIP_PAD_X: f32 = 12.0;
+const TIP_PAD_Y: f32 = 8.0;
+const TIP_MAX_W: f32 = 360.0;
+
+fn tip_size(sh: &Shared, ctx: Ctx, t: &str) -> (f32, f32) {
+    if !t.contains('\n') {
+        return (sh.measure(t, 12.5, 400, None).0.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0);
+    }
+    let lines: Vec<&str> = t.lines().collect();
+    let max_h = (ctx.h - 24.0).max(30.0);
+    let max_lines = (((max_h - 2.0 * TIP_PAD_Y) / TIP_LINE).floor() as usize).max(1);
+    let shown = lines.len().min(max_lines);
+    let wide = lines.iter().take(shown).enumerate().map(|(i, l)| sh.measure(l, if i == 0 { 12.0 } else { 12.5 }, if i == 0 { 600 } else { 400 }, None).0).fold(0.0, f32::max);
+    let extra = if shown > 1 { 3.0 } else { 0.0 };
+    (wide.min(TIP_MAX_W).ceil() + 2.0 * TIP_PAD_X + 2.0, (shown as f32 * TIP_LINE + extra + 2.0 * TIP_PAD_Y).min(max_h))
 }
 
 /// Corner radius of glass of that size.
@@ -266,12 +284,28 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Menu(m) => menu::draw(ui, m),
         What::Note => note::draw(ui),
         What::Tip(t) => {
-            let mut a = ui.p.area();
-            if let Some(c) = swatch(t) {
-                a.cut_left(9.0);
-                ui.p.fill(a.cut_left(16.0).center(16.0, 16.0), 5.0, c);
+            if !t.contains('\n') {
+                let mut a = ui.p.area();
+                if let Some(c) = swatch(t) {
+                    a.cut_left(9.0);
+                    ui.p.fill(a.cut_left(16.0).center(16.0, 16.0), 5.0, c);
+                }
+                return ui.center(t, a.inset(6.0, 0.0), 12.5, 400, ui.c.text);
             }
-            ui.center(t, a.inset(6.0, 0.0), 12.5, 400, ui.c.text)
+            let mut a = ui.p.area().inset(TIP_PAD_X, TIP_PAD_Y);
+            for (i, line) in t.lines().enumerate() {
+                if a.h < TIP_LINE - 0.5 {
+                    break;
+                }
+                let r = a.cut_top(TIP_LINE);
+                if i == 0 {
+                    ui.text(line, r, 12.0, 600, ui.c.dim);
+                    a.cut_top(3.0);
+                } else {
+                    let col = if line.starts_with('+') && line.ends_with(" more") { ui.c.faint } else { ui.c.text };
+                    ui.text(line, r, 12.5, 400, col);
+                }
+            }
         }
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
@@ -340,6 +374,11 @@ mod tests {
         let tip = |t: &str| What::Tip(t.into());
         assert_eq!(change(&key(&st, &tip("12 MB/s"), 0), &key(&st, &tip("13 MB/s"), 0)), Change::InPlace);
         assert!(flows(&tip("#ff0000"), &tip("#ff0011")) && !flows(&tip("One icon"), &tip("Another")));
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        assert_eq!(size(&st, &sh, ctx, &tip("Single line")).1, 30.0);
+        let multi = size(&st, &sh, ctx, &tip("MEDIC (2)\nIMExE-MEDIC EL #EMS\nMEDIC - KIMIKO"));
+        assert!(multi.1 > 30.0 && multi.0 <= TIP_MAX_W + 2.0 * TIP_PAD_X + 2.0, "{multi:?}");
         let pill = |st: &State, monitor| key(st, &What::Island(smooth_core::config::Island::Pill), monitor);
         st.track = Some(crate::state::tests::track("player", true));
         let plain = pill(&st, 1);

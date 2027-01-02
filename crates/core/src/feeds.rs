@@ -305,8 +305,12 @@ impl ImeServer {
         self.players.iter().filter(|p| matches_ime_tag(&p.name, tag)).collect()
     }
     /// Unique players carrying any of the LSSD, LSPD, or SASP tags.
+    pub fn leo_players(&self) -> Vec<&ImePlayer> {
+        self.players.iter().filter(|p| matches_ime_tag(&p.name, "lssd") || matches_ime_tag(&p.name, "lspd") || matches_ime_tag(&p.name, "sasp")).collect()
+    }
+    /// Number of unique players carrying any of the LSSD, LSPD, or SASP tags.
     pub fn leo_total(&self) -> u32 {
-        self.players.iter().filter(|p| matches_ime_tag(&p.name, "lssd") || matches_ime_tag(&p.name, "lspd") || matches_ime_tag(&p.name, "sasp")).count() as u32
+        self.leo_players().len() as u32
     }
     /// Online players matching a tracked query (case-insensitive substring).
     pub fn match_tracked(&self, query: &str) -> Vec<&ImePlayer> {

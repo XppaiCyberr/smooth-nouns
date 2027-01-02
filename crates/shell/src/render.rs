@@ -504,6 +504,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "tip" => What::Tip("Visual Studio Code".into()),
         "tip-status" => What::Tip(views::bar::status(st).join(" · ")),
+        "tip-ime" => What::Tip(st.ime.as_ref().map_or_else(|| "No LEO online".into(), |s| views::widgets::ime_tag_tip("LEO", &s.leo_players()))),
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),

@@ -633,6 +633,23 @@ fn streak(st: &State, today: Date) -> u64 {
 }
 
 const IME_ROW: f32 = 42.0;
+const IME_TIP_LIMIT: usize = 20;
+
+/// Formats a vertical tooltip listing online players matching an iMe agency tag.
+pub fn ime_tag_tip(tag: &str, list: &[&smooth_core::feeds::ImePlayer]) -> String {
+    if list.is_empty() {
+        return format!("No {tag} online");
+    }
+    let mut lines = Vec::with_capacity(list.len().min(IME_TIP_LIMIT) + 2);
+    lines.push(format!("{tag} ({})", list.len()));
+    for p in list.iter().take(IME_TIP_LIMIT) {
+        lines.push(p.name.clone());
+    }
+    if list.len() > IME_TIP_LIMIT {
+        lines.push(format!("+{} more", list.len() - IME_TIP_LIMIT));
+    }
+    lines.join("\n")
+}
 
 struct ImeTrackedRow {
     online: bool,
@@ -721,6 +738,9 @@ fn ime(ui: &mut Ui, mut a: Rect) {
     let leo_col = if s.leo_total() > 0 { c.accent } else { c.dim };
     ui.p.fill(pill, 7.0, leo_col.alpha(0.16));
     ui.center(&leo_label, pill, 11.0, 600, leo_col);
+    let leo_list = s.leo_players();
+    let leo_act = if leo_list.is_empty() { Act::None } else { Act::Copy(leo_list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
+    ui.spot(pill, &leo_label, 7.0, leo_act).tip = Some(ime_tag_tip("LEO", &leo_list));
 
     // LSSD / LSPD / SASP department cards.
     let depts = a.cut_top(56.0).columns(3, 8.0);
@@ -732,7 +752,7 @@ fn ime(ui: &mut Ui, mut a: Rect) {
         ui.text(&count.to_string(), rect(r.x + 13.0, r.y + 6.0, r.w - 30.0, 26.0), 20.0, 600, col);
         ui.text(tag, rect(r.x + 13.0, r.y + 33.0, r.w - 20.0, 16.0), 11.5, 600, c.dim);
         let list = s.tagged(tag);
-        let tip = if list.is_empty() { format!("No {tag} online") } else { format!("{tag}: {}", list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
+        let tip = ime_tag_tip(tag, &list);
         let act = if list.is_empty() { Act::None } else { Act::Copy(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
         ui.spot(r, &format!("{tag} {count}"), 16.0, act).tip = Some(tip);
     }
@@ -751,7 +771,7 @@ fn ime(ui: &mut Ui, mut a: Rect) {
         ui.right(&num, q.cut_right(nw), 15.0, 600, if count > 0 { tint } else { c.faint });
         ui.text(tag, q, 12.0, 600, c.dim);
         let list = s.tagged(tag);
-        let tip = if list.is_empty() { format!("No {tag} online") } else { format!("{tag}: {}", list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
+        let tip = ime_tag_tip(tag, &list);
         let act = if list.is_empty() { Act::None } else { Act::Copy(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
         ui.spot(r, &format!("{tag} {count}"), 12.0, act).tip = Some(tip);
     }
@@ -1166,5 +1186,22 @@ mod tests {
         st.track.as_mut().unwrap().title = " ".into();
         st.away.clear();
         assert_eq!(shown(&st), [1, 2], "nobody knows which one it is");
+    }
+
+    #[test]
+    fn ime_tag_tip_lists_players_vertically_and_caps_long_lists() {
+        use smooth_core::feeds::ImePlayer;
+        assert_eq!(ime_tag_tip("LSSD", &[]), "No LSSD online");
+        let players: Vec<ImePlayer> = (1..=23).map(|i| ImePlayer { id: i, name: format!("Officer {i}"), ping: 15 }).collect();
+        let two: Vec<&ImePlayer> = players[..2].iter().collect();
+        assert_eq!(ime_tag_tip("MEDIC", &two), "MEDIC (2)\nOfficer 1\nOfficer 2");
+        let all: Vec<&ImePlayer> = players.iter().collect();
+        let capped = ime_tag_tip("LSPD", &all);
+        let lines: Vec<&str> = capped.lines().collect();
+        assert_eq!(lines.len(), IME_TIP_LIMIT + 2);
+        assert_eq!(lines[0], "LSPD (23)");
+        assert_eq!(lines[1], "Officer 1");
+        assert_eq!(lines[IME_TIP_LIMIT], "Officer 20");
+        assert_eq!(lines[IME_TIP_LIMIT + 1], "+3 more");
     }
 }
