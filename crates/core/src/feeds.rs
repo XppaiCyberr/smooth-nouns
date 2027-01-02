@@ -247,6 +247,68 @@ pub fn contributions(html: &str) -> Vec<(Date, u8, u32)> {
     out
 }
 
+/// A Nouns DAO governance proposal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proposal {
+    pub id: String,
+    pub title: String,
+    pub proposer: String,
+    pub proposer_ens: Option<String>,
+    pub status: String,
+    pub for_votes: u64,
+    pub against_votes: u64,
+    pub abstain_votes: u64,
+}
+
+impl Proposal {
+    /// Shortened `0x1234…abcd` address for compact display.
+    pub fn short_proposer(&self) -> String {
+        let s = self.proposer.trim();
+        if s.len() > 12 && s.is_ascii() {
+            format!("{}…{}", &s[..6], &s[s.len() - 4..])
+        } else {
+            s.to_string()
+        }
+    }
+
+    /// ENS name when resolved, otherwise the shortened address.
+    pub fn proposer_display(&self) -> String {
+        self.proposer_ens.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| self.short_proposer())
+    }
+
+    pub fn url(&self) -> String {
+        format!("https://nouns.wtf/vote/{}", self.id)
+    }
+}
+
+/// Parses an ENS reverse-resolution JSON response (e.g. `api.ensideas.com/ens/resolve/<address>`).
+pub fn ens_name(json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let name = v.get("name").and_then(Value::as_str)?.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// Parses the GraphQL response for Nouns DAO proposals from the public subgraph.
+pub fn nouns_proposals(json: &str) -> Vec<Proposal> {
+    let v: Value = serde_json::from_str(json).unwrap_or_default();
+    let num = |x: &Value| x.as_u64().or_else(|| x.as_str()?.parse().ok()).unwrap_or(0);
+    v["data"]["proposals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let id = p.get("id").and_then(Value::as_str)?.trim().to_string();
+            if id.is_empty() {
+                return None;
+            }
+            let title = p.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            let proposer = p.get("proposer").and_then(|pr| pr.get("id").and_then(Value::as_str).or_else(|| pr.as_str())).unwrap_or("").trim().to_string();
+            let status = p.get("status").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            Some(Proposal { id, title, proposer, proposer_ens: None, status, for_votes: num(&p["forVotes"]), against_votes: num(&p["againstVotes"]), abstain_votes: num(&p["abstainVotes"]) })
+        })
+        .collect()
+}
+
 /// `"key" "value"` pairs anywhere in a Valve KeyValues file. Quotes and backslashes in them come with a backslash.
 pub fn vdf(text: &str, key: &str) -> Vec<String> {
     text.lines()
@@ -488,5 +550,27 @@ mod tests {
     #[test]
     fn reads_steam() {
         assert_eq!(vdf("\"AppState\"\n{\n\t\"appid\"\t\t\"322170\"\n\t\"name\"\t\t\"Geometry Dash\"\n}", "name"), ["Geometry Dash"]);
+    }
+    #[test]
+    fn reads_nouns_proposals() {
+        let j = r#"{"data":{"proposals":[
+            {"id":"1004","title":"Return the leftover Prop 331 ETH from Optimism","status":"PENDING","proposer":{"id":"0x6418d84081766bdae7459cc2675a4e615e7d3035"},"forVotes":"12","againstVotes":"3","abstainVotes":"1"},
+            {"id":"1003","title":"Three-Dimensional Products Library","status":"ACTIVE","proposer":"0xedc1a397589a0236c4810883b7d559288a5fe7e1","forVotes":65,"againstVotes":16,"abstainVotes":0}
+        ]}}"#;
+        let mut ps = nouns_proposals(j);
+        assert_eq!(ps.len(), 2);
+        assert_eq!(ps[0].id, "1004");
+        assert_eq!(ps[0].title, "Return the leftover Prop 331 ETH from Optimism");
+        assert_eq!(ps[0].short_proposer(), "0x6418…3035");
+        assert_eq!(ps[0].proposer_display(), "0x6418…3035");
+        ps[0].proposer_ens = ens_name(r#"{"address":"0x6418D84081766bdaE7459Cc2675A4E615E7d3035","name":"nounsbot.eth"}"#);
+        assert_eq!(ps[0].proposer_display(), "nounsbot.eth");
+        assert_eq!(ps[0].url(), "https://nouns.wtf/vote/1004");
+        assert_eq!((ps[0].for_votes, ps[0].against_votes, ps[0].abstain_votes), (12, 3, 1));
+        assert_eq!(ps[1].proposer, "0xedc1a397589a0236c4810883b7d559288a5fe7e1");
+        assert_eq!(ens_name(r#"{"name":null}"#), None);
+        assert_eq!(ens_name(r#"{"name":""}"#), None);
+        assert_eq!(ens_name("not json"), None);
+        assert!(nouns_proposals("{}").is_empty() && nouns_proposals("bad").is_empty());
     }
 }

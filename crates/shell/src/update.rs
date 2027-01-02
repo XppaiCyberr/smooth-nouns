@@ -49,8 +49,8 @@ pub fn clean_beside(exe: &Path) {
 pub fn look(link: &Link) {
     let link = link.clone();
     thread("update", move || {
-        link.send(Msg::Release(match web::get(&format!("https://api.github.com/repos/{REPO}/releases/latest")) {
-            Ok(t) => release::read(&t).map_or(Answer::Nothing, Answer::Newest),
+        link.send(Msg::Release(match web::get(&format!("https://api.github.com/repos/{REPO}/releases?per_page=20")) {
+            Ok(t) => release::read_latest(&t).map_or(Answer::Nothing, Answer::Newest),
             Err(e) if web::missing(&e) => Answer::Nothing,
             Err(_) => Answer::Silence,
         }));

@@ -222,6 +222,7 @@ pub enum Island {
     Network,
     Ai,
     Github,
+    Nouns,
     ScreenTime,
     Wallpaper,
     Tray,
@@ -241,6 +242,7 @@ impl Island {
         Island::Network,
         Island::Ai,
         Island::Github,
+        Island::Nouns,
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
@@ -686,8 +688,8 @@ impl Bar {
         let status = [Tray, Status].into_iter().filter(is);
         (self.left, self.order, self.right) = match to {
             Layout::Middle => {
-                // As at the beginning: the limits come after the apps, all the others before the clock.
-                let row = widgets().filter(|i| *i != Ai).chain(status).chain([Pill, Apps].into_iter().filter(is)).chain(widgets().filter(|i| *i == Ai));
+                // As at the beginning: Nouns and the limits come after the apps, all the others before the clock.
+                let row = widgets().filter(|i| !matches!(i, Nouns | Ai)).chain(status).chain([Pill, Apps].into_iter().filter(is)).chain(widgets().filter(|i| matches!(i, Nouns | Ai)));
                 (vec![], row.collect(), [ShowDesktop].into_iter().filter(is).collect())
             }
             Layout::Windows => ([Apps].into_iter().filter(is).collect(), [Pill].into_iter().filter(is).collect(), widgets().chain(status).chain([ShowDesktop].into_iter().filter(is)).collect()),
@@ -1137,7 +1139,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Nouns, Ai],
             left: vec![],
             right: vec![],
             locked: false,
@@ -1779,17 +1781,17 @@ mod tests {
         b.put(ShowDesktop, Some(Zone::Right));
         b.toggle_tray_pin("app:chat:1");
         b.arrange(Layout::Windows);
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Apps][..], &[Pill][..], &[Disk, Memory, Cpu, Ai, Github, Tray, Status, ShowDesktop][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Apps][..], &[Pill][..], &[Disk, Memory, Cpu, Nouns, Ai, Github, Tray, Status, ShowDesktop][..]));
         // Choosing it again leaves alone what was moved since.
         b.right.swap(0, 1);
         b.arrange(Layout::Windows);
         assert_eq!((b.layout(), b.right[0]), (Some(Layout::Windows), Memory));
         b.arrange(Layout::Middle);
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Memory, Disk, Cpu, Github, Tray, Status, Pill, Apps, Ai][..], &[ShowDesktop][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Memory, Disk, Cpu, Github, Tray, Status, Pill, Apps, Nouns, Ai][..], &[ShowDesktop][..]));
         b.put(Status, Some(Zone::Right));
         assert_eq!(b.layout(), None);
         b.reset_layout();
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Tray, Status, Pill, Apps, Ai][..], &[][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Tray, Status, Pill, Apps, Nouns, Ai][..], &[][..]));
     }
     #[test]
     fn arranging_a_layout_keeps_hidden_islands_hidden() {
@@ -1798,14 +1800,15 @@ mod tests {
         let mut b = Bar::default();
         b.arrange(Layout::Windows);
         assert_eq!(b.layout(), Some(Layout::Windows));
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Apps][..], &[Pill][..], &[Disk, Memory, Cpu, Ai, Status][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Apps][..], &[Pill][..], &[Disk, Memory, Cpu, Nouns, Ai, Status][..]));
         b.arrange(Layout::Middle);
         assert_eq!(b.layout(), Some(Layout::Middle));
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Status, Pill, Apps, Ai][..], &[][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Status, Pill, Apps, Nouns, Ai][..], &[][..]));
 
         // Windows -> Middle -> Windows preserves hidden islands as well.
         b.arrange(Layout::Windows);
         b.put(Disk, None);
+        b.put(Nouns, None);
         b.put(Ai, None);
         b.arrange(Layout::Middle);
         assert_eq!((b.layout(), &b.left[..], &b.order[..], &b.right[..]), (Some(Layout::Middle), &[][..], &[Memory, Cpu, Status, Pill, Apps][..], &[][..]));

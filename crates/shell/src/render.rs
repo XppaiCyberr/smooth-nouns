@@ -12,7 +12,7 @@ use smooth_core::color::{rgb, Color, Contrast};
 use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
+use smooth_core::feeds::{Day, Hour, Proposal, Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::layout::Seat;
@@ -378,7 +378,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             match name {
                 "tray-bar" => {
-                    for i in [Island::Wallpaper, Island::Github, Island::Ai] {
+                    for i in [Island::Wallpaper, Island::Github, Island::Nouns, Island::Ai] {
                         st.cfg.bar.put(i, None);
                     }
                     st.tasks.retain(|t| matches!(t.id.as_str(), "Microsoft.Windows.Explorer" | "MSEdge" | "Notes"));
@@ -943,7 +943,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: 
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Nouns, Island::Ai, Island::Disk];
     cfg.bar.right = vec![Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
@@ -1190,6 +1190,58 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     ];
     st.found = crate::jobs::Found { t3: Some(2), claude: true, copilot: true, opencode: true, ..Default::default() };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
+    st.nouns = vec![
+        Proposal {
+            id: "1004".into(),
+            title: "Return the leftover Prop 331 ETH from Optimism".into(),
+            proposer: "0x6418d84081766bdae7459cc2675a4e615e7d3035".into(),
+            proposer_ens: Some("nounsbot.eth".into()),
+            status: "ACTIVE".into(),
+            for_votes: 65,
+            against_votes: 16,
+            abstain_votes: 4,
+        },
+        Proposal {
+            id: "1003".into(),
+            title: "Three-Dimensional Products Library".into(),
+            proposer: "0xedc1a397589a0236c4810883b7d559288a5fe7e1".into(),
+            proposer_ens: Some("builder.eth".into()),
+            status: "EXECUTED".into(),
+            for_votes: 92,
+            against_votes: 8,
+            abstain_votes: 2,
+        },
+        Proposal {
+            id: "1002".into(),
+            title: "Nouns Open Source Design Kit".into(),
+            proposer: "0x1234567890abcdef1234567890abcdef12345678".into(),
+            proposer_ens: None,
+            status: "PENDING".into(),
+            for_votes: 12,
+            against_votes: 3,
+            abstain_votes: 1,
+        },
+        Proposal {
+            id: "1001".into(),
+            title: "Community Grant Round Q1".into(),
+            proposer: "0xabcdef1234567890abcdef1234567890abcdef12".into(),
+            proposer_ens: Some("grants.eth".into()),
+            status: "QUEUED".into(),
+            for_votes: 74,
+            against_votes: 11,
+            abstain_votes: 0,
+        },
+        Proposal {
+            id: "1000".into(),
+            title: "Nouns Milestone 1000 Celebration".into(),
+            proposer: "0x9999888877776666555544443333222211110000".into(),
+            proposer_ens: Some("nounders.eth".into()),
+            status: "DEFEATED".into(),
+            for_votes: 18,
+            against_votes: 54,
+            abstain_votes: 5,
+        },
+    ];
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);

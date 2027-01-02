@@ -4,7 +4,7 @@ use smooth_core::agents::{Agent, Maker};
 use smooth_core::color::Color;
 use smooth_core::config::{Ai, Config, Tool};
 use smooth_core::date::{self, Date};
-use smooth_core::feeds::{self, Town, Weather};
+use smooth_core::feeds::{self, Proposal, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::lyrics::{self, Song};
@@ -39,6 +39,7 @@ pub static WEATHER: Turn = Turn(AtomicU64::new(0));
 pub static TOWNS: Turn = Turn(AtomicU64::new(0));
 pub static CALENDARS: Turn = Turn(AtomicU64::new(0));
 pub static GITHUB: Turn = Turn(AtomicU64::new(0));
+pub static NOUNS: Turn = Turn(AtomicU64::new(0));
 pub static DOCUMENTS: Turn = Turn(AtomicU64::new(0));
 
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
@@ -110,6 +111,7 @@ pub enum Msg {
     Here(u64, Option<(f64, f64)>),
     Events(u64, Vec<Event>),
     Github(u64, Vec<(Date, u8, u32)>),
+    Nouns(u64, Vec<Proposal>),
     Limits(Vec<Plan>, Found),
     /// One of the programs has answered, or a file with limits was written.
     MoreLimits,
@@ -552,6 +554,70 @@ pub fn github(link: &Link, user: &str) {
     thread("github", move || {
         if let Ok(t) = os::web::get(&url) {
             link.send(Msg::Github(turn, feeds::contributions(&t)));
+        }
+    });
+}
+
+const NOUNS_SUBGRAPH: &str = "https://api.goldsky.com/api/public/project_clnbcoajmebxn33wdbt98f439/subgraphs/nouns-mainnet/1.0.0/gn";
+const NOUNS_QUERY: &str = r#"{"query":"{ proposals(first: 5, orderBy: createdTimestamp, orderDirection: desc) { id title status proposer { id } forVotes againstVotes abstainVotes } }"}"#;
+const ENS_API: &str = "https://api.ensideas.com/ens/resolve/";
+
+fn ens_cache() -> &'static Mutex<std::collections::HashMap<String, Option<String>>> {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn ens_key(addr: &str) -> Option<String> {
+    let key = addr.trim().to_ascii_lowercase();
+    (key.starts_with("0x") && key.len() == 42 && key[2..].bytes().all(|b| b.is_ascii_hexdigit())).then_some(key)
+}
+
+fn cached_ens(addr: &str) -> Option<Option<String>> {
+    let key = ens_key(addr)?;
+    ens_cache().lock().ok()?.get(&key).cloned()
+}
+
+fn resolve_ens(addr: &str) -> Option<String> {
+    let key = ens_key(addr)?;
+    if let Some(hit) = ens_cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
+        return hit;
+    }
+    let body = os::web::get(&format!("{ENS_API}{key}")).ok()?;
+    let name = feeds::ens_name(&body);
+    if let Ok(mut m) = ens_cache().lock() {
+        m.insert(key, name.clone());
+    }
+    name
+}
+
+pub fn nouns(link: &Link) {
+    let (link, turn) = (link.clone(), NOUNS.next());
+    thread("nouns", move || {
+        let Ok(t) = os::web::post(NOUNS_SUBGRAPH, "application/json", NOUNS_QUERY.as_bytes()) else { return };
+        let mut proposals = feeds::nouns_proposals(&t);
+        if proposals.is_empty() {
+            return;
+        }
+        // Pre-hydrate cached ENS names before the first paint to avoid hex -> ENS flicker.
+        let mut uncached = vec![];
+        for (idx, p) in proposals.iter_mut().enumerate() {
+            match cached_ens(&p.proposer) {
+                Some(hit) => p.proposer_ens = hit,
+                None => uncached.push(idx),
+            }
+        }
+        link.send(Msg::Nouns(turn, proposals.clone()));
+        let mut resolved_any = false;
+        for idx in uncached {
+            if let Some(ens) = resolve_ens(&proposals[idx].proposer) {
+                proposals[idx].proposer_ens = Some(ens);
+                resolved_any = true;
+            }
+        }
+        if resolved_any {
+            link.send(Msg::Nouns(turn, proposals));
         }
     });
 }

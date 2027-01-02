@@ -147,6 +147,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             // A number alone says neither which limit it is nor whether that much is used or left.
             Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
+            Island::Nouns if !s.detail.is_empty() => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
@@ -231,6 +232,7 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
                 .collect();
             all.join(comma())
         }
+        Island::Nouns => st.nouns.first().map_or_else(String::new, |p| format!("#{} · {} · {}", p.id, p.title, p.proposer_display())),
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
@@ -264,6 +266,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
+        Island::Nouns => Some(("Nouns".into(), Act::Toggle(What::Widget(i)))),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -927,6 +930,29 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(if i < 6 { 3.0 } else { 0.0 });
             }
         }
+        Island::Nouns if f.down => {
+            f.gap(2.0);
+            f.add(12.0, |ui, r| noggles(ui, r.center(24.0, 9.0)));
+            f.gap(3.0);
+            if let Some(p) = st.nouns.first() {
+                f.text(&format!("#{}", p.id), 11.5, 600, c.text);
+            } else {
+                f.text("Nouns", 11.0, 400, c.dim);
+            }
+        }
+        Island::Nouns => {
+            f.add(24.0, |ui, r| noggles(ui, r.center(24.0, 9.0)));
+            f.gap(8.0);
+            if let Some(p) = st.nouns.first() {
+                f.text(&format!("#{}", p.id), 13.0, 600, c.text);
+                if !p.title.is_empty() {
+                    f.gap(6.0);
+                    f.text(&truncate(&p.title, 24), 12.5, 400, c.dim);
+                }
+            } else {
+                f.text("Nouns", 12.5, 400, c.dim);
+            }
+        }
         // Only the app used most, and the hours above the minutes.
         Island::ScreenTime if f.down => {
             for (id, _) in st.screen.top(day, 1) {
@@ -967,6 +993,38 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
 fn week(st: &State, day: Date) -> (u32, [u8; 7]) {
     let on = |d: Date| st.github.iter().find(|x| x.0 == d);
     (on(day).map_or(0, |d| d.2), std::array::from_fn(|i| on(day.add(i as i64 - 6)).map_or(0, |d| d.1)))
+}
+
+/// Iconic pixelated Nouns noggles mark (`⌐◨-◨`) scaled to `r`.
+pub fn noggles(ui: &mut Ui, r: Rect) {
+    let u = (r.w / 16.0).min(r.h / 6.0);
+    let ox = (r.x + (r.w - 16.0 * u) / 2.0).round();
+    let oy = (r.y + (r.h - 6.0 * u) / 2.0).round();
+    let px = |x: f32, y: f32, w: f32, h: f32| rect(ox + x * u, oy + y * u, w * u, h * u);
+    let red = smooth_core::color::rgb(0xD53C5E);
+    let white = Color::WHITE;
+    let dark = smooth_core::color::rgb(0x141418);
+    // Temple arm + bridge + two square frames.
+    ui.p.fill(px(0.0, 2.0, 3.0, 1.0), 0.0, red);
+    ui.p.fill(px(0.0, 2.0, 1.0, 2.0), 0.0, red);
+    ui.p.fill(px(3.0, 0.0, 6.0, 6.0), 0.0, red);
+    ui.p.fill(px(9.0, 2.0, 1.0, 1.0), 0.0, red);
+    ui.p.fill(px(10.0, 0.0, 6.0, 6.0), 0.0, red);
+    // Lenses (white + black pupils).
+    ui.p.fill(px(4.0, 1.0, 2.0, 4.0), 0.0, white);
+    ui.p.fill(px(6.0, 1.0, 2.0, 4.0), 0.0, dark);
+    ui.p.fill(px(11.0, 1.0, 2.0, 4.0), 0.0, white);
+    ui.p.fill(px(13.0, 1.0, 2.0, 4.0), 0.0, dark);
+}
+
+fn truncate(s: &str, max_chars: usize) -> String {
+    let mut it = s.chars();
+    let head: String = it.by_ref().take(max_chars).collect();
+    if it.next().is_some() {
+        format!("{}…", head.trim_end())
+    } else {
+        head
+    }
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.

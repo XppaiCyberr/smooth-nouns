@@ -5,6 +5,15 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.7.2
 
+### Nouns
+
+- Ported the **Nouns DAO** bar island (pixelated noggles `⌐◨-◨`, latest proposal ID and title) and popup panel (featured latest
+  proposal + recent proposals with status badges, vote counts, ENS reverse resolution, and links to `nouns.wtf`) onto Smooth 0.7.2,
+  with upright/vertical bar & multi-zone support, dynamic panel sizing, and cached ENS pre-hydration.
+- Self-updater and release workflow target `XppaiCyberr/smooth-nouns` `nouns-v*` releases.
+
+### Upstream Smooth 0.7.2
+
 Only repairs this time, more than 160 of them, and most were sent in by you.
 
 ### Windows and the bar

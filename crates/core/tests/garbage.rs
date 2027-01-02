@@ -68,6 +68,13 @@ fn network_answers() {
     );
     feed(&[r#"{"current":{"european_aqi":44,"us_aqi":63}}"#], |t| assert!(feeds::air(t).is_none_or(|v| v.iter().all(|v| v.is_finite()))));
     feed(&[r#"<td data-date="2026-12-24" id="c-1" data-level="2"></td><tool-tip for="c-1">13 contributions on December 24th.</tool-tip>"#], |t| drop(feeds::contributions(t)));
+    feed(
+        &[
+            r#"{"data":{"proposals":[{"id":"1004","title":"Test","status":"ACTIVE","proposer":{"id":"0x6418d84081766bdae7459cc2675a4e615e7d3035"},"forVotes":"12","againstVotes":"3","abstainVotes":"1"}]}}"#,
+        ],
+        |t| drop(feeds::nouns_proposals(t)),
+    );
+    feed(&[r#"{"address":"0x6418d84081766bdae7459cc2675a4e615e7d3035","name":"nounsbot.eth"}"#], |t| drop(feeds::ens_name(t)));
     feed(&["\"libraryfolders\"\n{\n \"0\"\n {\n  \"path\"\t\t\"C:\\\\Games\"\n }\n}"], |t| assert!(feeds::vdf(t, "path").len() < 100));
 }
 
@@ -75,9 +82,12 @@ fn network_answers() {
 fn releases() {
     feed(
         &[
-            r##"{"tag_name":"v0.3.0","html_url":"https://github.com/fursonek/smooth/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"smooth.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/fursonek/smooth/releases/assets/1","browser_download_url":"https://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe"}]}"##,
+            r##"[{"tag_name":"nouns-v0.7.2","html_url":"https://github.com/XppaiCyberr/smooth-nouns/releases/tag/nouns-v0.7.2","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"smooth.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/XppaiCyberr/smooth-nouns/releases/assets/1","browser_download_url":"https://github.com/XppaiCyberr/smooth-nouns/releases/download/nouns-v0.7.2/smooth.exe"}]}]"##,
         ],
-        |t| drop(release::read(t)),
+        |t| {
+            drop(release::read(t));
+            drop(release::read_latest(t));
+        },
     );
 }
 
