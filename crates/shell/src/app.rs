@@ -162,6 +162,7 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    Ime,
     Limits,
     Agents,
     /// Has somebody else changed the settings file?
@@ -671,7 +672,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Ime, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.look_at_keyboard();
@@ -1215,6 +1216,13 @@ impl App {
                     self.after(Tick::Github, minutes * 60_000);
                 }
             }
+            Tick::Ime => {
+                let wanted = self.st.cfg.bar.zone(Island::Ime).is_some() || matches!(self.panel(), Some(What::Widget(Island::Ime) | What::Settings(Page::Ime)));
+                if wanted {
+                    jobs::ime(&self.link, &self.st.cfg.ime.server);
+                    self.after(Tick::Ime, self.st.cfg.ime.refresh_minutes as u64 * 60_000);
+                }
+            }
             Tick::Limits => {
                 let by = match self.panel() {
                     Some(What::Widget(Island::Ai) | What::Settings(Page::Ai)) => Audience::Panel,
@@ -1374,7 +1382,7 @@ impl App {
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
-                for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
+                for t in [Tick::Weather, Tick::Calendars, Tick::Github, Tick::Ime] {
                     self.later(t, 8000);
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
@@ -2032,6 +2040,7 @@ impl App {
             Msg::Towns(turn, _) | Msg::Here(turn, _) if !jobs::TOWNS.counts(turn) => {}
             Msg::Events(turn, _) if !jobs::CALENDARS.counts(turn) => {}
             Msg::Github(turn, _) if !jobs::GITHUB.counts(turn) => {}
+            Msg::Ime(turn, _, _) if !jobs::IME.counts(turn) => {}
             Msg::Weather(_, w) => match w {
                 Some(w) => {
                     st.weather = Some(w);
@@ -2061,6 +2070,29 @@ impl App {
                 if st.github != v {
                     st.github = v;
                     self.dirty |= topic::GITHUB;
+                }
+            }
+            Msg::Ime(_, code, server) => {
+                if code != st.cfg.ime.server {
+                    return;
+                }
+                match server {
+                    Some(s) => {
+                        let alert = st.ime.as_ref().filter(|_| st.cfg.ime.notify && !st.cfg.ime.tracked.is_empty()).and_then(|prev| ime_alert(prev, &s, &st.cfg.ime.tracked));
+                        st.ime = Some(s);
+                        st.ime_at = Some(util::local_now());
+                        self.dirty |= topic::IME;
+                        if let Some((title, body)) = alert {
+                            if !self.quiet() {
+                                self.say(&title, &body);
+                            }
+                        }
+                    }
+                    None => {
+                        if st.ime.is_none() {
+                            self.later(Tick::Ime, 15_000);
+                        }
+                    }
                 }
             }
             Msg::Limits(accounts, found) => {
@@ -3046,6 +3078,12 @@ impl App {
             What::Weather => self.st.forecast = 0,
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Ime) => {
+                let stale = self.st.ime_at.is_none_or(|t| util::local_now() - t >= self.st.cfg.ime.refresh_minutes as i64 * 60);
+                if stale {
+                    self.after(Tick::Ime, 0);
+                }
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -3056,14 +3094,20 @@ impl App {
                 self.looks = 0;
                 self.later(Tick::Stats, 0);
             }
-            What::Settings(_) => {
+            What::Settings(p) => {
                 self.st.drafts.remove(&Field::Find);
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github), (Field::ImeServer, &c.ime.server)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
+                if *p == Page::Ime {
+                    let stale = self.st.ime_at.is_none_or(|t| util::local_now() - t >= self.st.cfg.ime.refresh_minutes as i64 * 60);
+                    if stale {
+                        self.after(Tick::Ime, 0);
+                    }
+                }
             }
             _ => {}
         }
@@ -3838,6 +3882,16 @@ impl App {
             jobs::GITHUB.next();
             self.later(Tick::Github, 0);
         }
+        if was.ime.server != now.ime.server {
+            self.st.ime = None;
+            self.st.ime_at = None;
+            jobs::IME.next();
+            self.later(Tick::Ime, 0);
+        } else if was.bar.zone(Island::Ime).is_none() && now.bar.zone(Island::Ime).is_some() {
+            self.later(Tick::Ime, 0);
+        } else if was.ime.refresh_minutes != now.ime.refresh_minutes && (now.bar.zone(Island::Ime).is_some() || matches!(self.panel(), Some(What::Widget(Island::Ime) | What::Settings(Page::Ime)))) {
+            self.later(Tick::Ime, now.ime.refresh_minutes as u64 * 60_000);
+        }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps || was.bar.always_show != now.bar.always_show || was.bar.recent != now.bar.recent {
             self.windows();
         }
@@ -4150,6 +4204,23 @@ fn flash_action(flashing: isize, flashing_root: isize, active: isize, front: isi
         return FlashAction::MarkOnly;
     }
     FlashAction::Notify
+}
+
+/// Formats a pill toast when tracked players join or leave between refreshes.
+fn ime_alert(prev: &smooth_core::feeds::ImeServer, next: &smooth_core::feeds::ImeServer, tracked: &[String]) -> Option<(String, String)> {
+    let (joined, left) = smooth_core::feeds::ime_tracked_diff(prev, next, tracked);
+    if joined.is_empty() && left.is_empty() {
+        return None;
+    }
+    let join_list: Vec<String> = joined.iter().map(|p| format!("{} (#{})", p.name, p.id)).collect();
+    let left_list: Vec<String> = left.iter().map(|p| p.name.clone()).collect();
+    Some(match (join_list.as_slice(), left_list.as_slice()) {
+        ([one], []) => (format!("{one} joined {}", next.hostname), format!("{} online · LEO {} · MEDIC {} · GOV {}", next.clients, next.leo_total(), next.medic, next.gov)),
+        (many, []) => (format!("{} tracked players joined {}", many.len(), next.hostname), many.join(", ")),
+        ([], [one]) => (format!("{one} left {}", next.hostname), format!("{} online", next.clients)),
+        ([], many) => (format!("{} tracked players left {}", many.len(), next.hostname), many.join(", ")),
+        (j, l) => (format!("{} · Tracked players", next.hostname), format!("Joined: {} · Left: {}", j.join(", "), l.join(", "))),
+    })
 }
 
 #[cfg(test)]
@@ -4544,5 +4615,24 @@ mod tests {
         assert_eq!(active_app_id(&st, 30, 30, false, 0), None);
         // Smooth's own overlay window falls back to `st.active`.
         assert_eq!(active_app_id(&st, 40, 40, true, 0).as_deref(), Some("editor"));
+    }
+
+    #[test]
+    fn ime_alert_reports_tracked_joins_and_leaves() {
+        use smooth_core::feeds::{ImePlayer, ImeServer};
+        let p = |id, name: &str| ImePlayer { id, name: name.into(), ping: 20 };
+        let s1 = ImeServer { hostname: "iMe Roleplay".into(), clients: 100, max_clients: 2048, players: vec![p(1, "Jevrin")], lssd: 1, lspd: 0, sasp: 0, medic: 2, gov: 1 };
+        let s2 = ImeServer { players: vec![p(1, "Jevrin"), p(2, "[LSPD] ucup")], ..s1.clone() };
+        let s3 = ImeServer { players: vec![p(2, "[LSPD] ucup")], ..s1.clone() };
+        let tracked = vec!["Jevrin".into(), "ucup".into()];
+        assert_eq!(ime_alert(&s1, &s1, &tracked), None);
+        let (title, body) = ime_alert(&s1, &s2, &tracked).unwrap();
+        assert!(title.contains("[LSPD] ucup (#2) joined iMe Roleplay"));
+        assert!(body.contains("MEDIC 2") && body.contains("GOV 1"));
+        let (title, _) = ime_alert(&s2, &s3, &tracked).unwrap();
+        assert!(title.contains("Jevrin left iMe Roleplay"));
+        let (title, body) = ime_alert(&s1, &s3, &tracked).unwrap();
+        assert!(title.contains("Tracked players"));
+        assert!(body.contains("Joined: [LSPD] ucup (#2)") && body.contains("Left: Jevrin"));
     }
 }

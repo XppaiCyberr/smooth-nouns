@@ -35,6 +35,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
+        Page::Ime => (g::PERSON, "iMe"),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
     }
@@ -254,6 +255,20 @@ impl List<'_, '_, '_> {
             }
         }
     }
+    fn field_action(&mut self, title: &str, sub: &str, f: Field, hint: &str, label: &str, act: Act) {
+        let bw = self.ui.p.measure(label, 13.0, 600) + 28.0;
+        let fw = ((self.a.w - 2.0 * ROW_PAD) * 0.36).min(220.0);
+        let ctl = fw + 8.0 + bw;
+        if let Some(q) = self.row(title, sub, ctl) {
+            let br = rect(q.right() - bw, q.cy() - 17.0, bw, 34.0);
+            let fr = rect(br.x - 8.0 - fw, q.cy() - 17.0, fw, 34.0);
+            self.ui.field(fr, f, hint, None, 13.0);
+            if let Some(s) = self.ui.out.spots.last_mut() {
+                s.detail = title.into();
+            }
+            self.ui.button(br, None, label, Kind::Primary, act).detail = title.into();
+        }
+    }
     fn note(&mut self, s: &str) {
         if self.find.is_some() {
             return;
@@ -326,6 +341,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
         Island::Github => "GitHub",
+        Island::Ime => "iMe",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
@@ -483,6 +499,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
+        Page::Ime => &["ime.server", "ime.refresh_minutes", "ime.notify", "ime.bar"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
         Page::About => &["general.updates"],
     }
@@ -519,6 +536,7 @@ fn page_rows(l: &mut List, p: Page) {
         Page::Keys => keys(l),
         Page::Ai => ai(l),
         Page::Feeds => feeds(l),
+        Page::Ime => ime(l),
         Page::Privacy => privacy(l),
         Page::About => about(l),
     }
@@ -1346,6 +1364,67 @@ fn feeds(l: &mut List) {
     l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
 }
 
+fn ime(l: &mut List) {
+    let st = l.ui.st;
+    let cfg = &st.cfg;
+    l.section("Server");
+    let on = cfg.bar.zone(Island::Ime).is_some();
+    let room = l.room(Island::Ime);
+    let sub = if room.is_empty() { "Displays total players, LEO/MEDIC/GOV counts, and tracked players on the bar" } else { room };
+    l.switch(tr("Show this island"), sub, on, Act::Set(Rc::new(move |c| c.bar.put(Island::Ime, (!on).then_some(Zone::Middle)))));
+    let (server_name, status) = match &st.ime {
+        Some(s) => (
+            s.hostname.as_str(),
+            if s.max_clients > 0 {
+                format!("{} / {} · LSSD {} · LSPD {} · SASP {} · MED {} · GOV {}", s.clients, s.max_clients, s.lssd, s.lspd, s.sasp, s.medic, s.gov)
+            } else {
+                format!("{} online · LSSD {} · LSPD {} · SASP {} · MED {} · GOV {}", s.clients, s.lssd, s.lspd, s.sasp, s.medic, s.gov)
+            },
+        ),
+        None => ("iMe Roleplay", format!("Connecting to {}…", cfg.ime.server)),
+    };
+    l.button(server_name, &status, "Refresh", Act::RefreshIme);
+    l.field("Server code", "Cfx.re join code or link (default xlak6de)", Field::ImeServer, DEFAULT_IME_SERVER);
+    l.pick("Bar style", "", picks!(cfg.ime.bar, ime.bar; "Detailed" => ImeBar::Detailed, "Compact" => ImeBar::Compact));
+    l.pick("Refresh every", "", picks!(cfg.ime.refresh_minutes, ime.refresh_minutes; "1 min" => 1, "5 min" => 5, "10 min" => 10, "15 min" => 15, "30 min" => 30));
+    l.toggle("Tracked player alerts", "Notify in the pill when tracked players join or leave", cfg.ime.notify, |c| c.ime.notify ^= true);
+
+    l.section("Tracked players");
+    l.field_action("Add player", "Matches part of a player name (case-insensitive)", Field::ImePlayer, "Player name or tag", "Add", Act::Submit(Field::ImePlayer));
+    let query = st.query(Field::ImePlayer);
+    let query = query.trim();
+    if !query.is_empty() {
+        if let Some(s) = &st.ime {
+            for p in s.suggest_players(query, &cfg.ime.tracked, 5) {
+                l.button(&p.name, &format!("Online · ID #{} · {} ms", p.id, p.ping), "Track", Act::ImeTrack(p.name.clone()));
+            }
+        }
+    }
+    if cfg.ime.tracked.is_empty() {
+        l.note("No tracked players yet. Type a player name above and press Enter or click Add.");
+    } else {
+        for name in &cfg.ime.tracked {
+            let sub = match &st.ime {
+                Some(s) => {
+                    let hits = s.match_tracked(name);
+                    match hits.as_slice() {
+                        [] => "Offline".to_string(),
+                        [p] if p.name.eq_ignore_ascii_case(name) => format!("Online · ID #{} · {} ms", p.id, p.ping),
+                        [p] => format!("Online · {} (ID #{} · {} ms)", p.name, p.id, p.ping),
+                        many => format!("Online · {} matches ({})", many.len(), many.iter().take(2).map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")),
+                    }
+                }
+                None => "Waiting for server data…".to_string(),
+            };
+            let k = name.clone();
+            l.button(name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ime.remove_tracked(&k))));
+        }
+        if cfg.ime.tracked.len() >= 2 {
+            l.button("Clear tracked list", "Remove all tracked players", "Clear all", Act::Set(Rc::new(|c| c.ime.tracked.clear())));
+        }
+    }
+}
+
 fn privacy(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -1471,6 +1550,7 @@ mod tests {
             "feeds.calendars",
             "ai.sources",
             "ai.accounts",
+            "ime.tracked",
         ];
         let on_pages = reset(Page::About).1;
         let mut all: Vec<&str> = on_pages.iter().chain(&stays).copied().collect();

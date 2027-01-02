@@ -724,6 +724,14 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Here => jobs::here(&self.link),
+            Act::ImeTrack(name) => {
+                self.st.drafts.insert(Field::ImePlayer, TextBox::default());
+                self.set(|c| {
+                    c.ime.add_tracked(&name);
+                });
+                self.dirty |= topic::EDIT | topic::IME | topic::VIEW;
+            }
+            Act::RefreshIme => self.later(Tick::Ime, 0),
             Act::Set(f) => self.set(|c| f(c)),
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
@@ -1082,6 +1090,14 @@ impl App {
                     self.say(tr(if path { "There is no such file" } else { "Only addresses that start with https:// work" }), "");
                 }
             }
+            Field::ImePlayer => {
+                if !text.is_empty() {
+                    clear(self);
+                    self.set(|c| {
+                        c.ime.add_tracked(&text);
+                    });
+                }
+            }
             Field::Limits => {
                 // Explorer copies paths in quotes.
                 let from = text.trim().trim_matches('"').to_string();
@@ -1099,7 +1115,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Words | Field::Engine | Field::Github => self.set_field(None),
+            Field::Name | Field::Words | Field::Engine | Field::Github | Field::ImeServer => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -1121,6 +1137,11 @@ impl App {
             Field::Github => {
                 let name = feeds::github_user(&t).to_string();
                 self.set(|c| c.feeds.github = name)
+            }
+            Field::ImeServer => {
+                let code = smooth_core::config::ImeCfg::normalize_server(&t);
+                self.st.drafts.insert(Field::ImeServer, TextBox::new(&code));
+                self.set(|c| c.ime.server = code);
             }
             _ => {}
         }

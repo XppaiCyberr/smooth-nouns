@@ -5,6 +5,16 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.7.2
 
+### iMe
+
+- Ported the **iMe Roleplay** bar island, popup panel, and **Settings → iMe** page onto Smooth 0.7.2, with live Cfx.re player
+  counts, `LSSD`/`LSPD`/`SASP`/`MEDIC`/`GOV` agency cards (hover to see online players, click to copy), tracked player monitoring
+  and join/leave pill alerts, configurable refresh interval (default 10 minutes), one-click FiveM **Connect** (`fivem://connect/…`),
+  editable server code (`xlak6de`), `Detailed`/`Compact` bar styles, and upright/vertical bar & multi-zone support.
+- Self-updater and release workflow target `XppaiCyberr/smooth-nouns` `ime-v*` releases.
+
+### Upstream Smooth 0.7.2
+
 Only repairs this time, more than 160 of them, and most were sent in by you.
 
 ### Windows and the bar

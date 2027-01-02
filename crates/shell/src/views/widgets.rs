@@ -3,7 +3,7 @@ use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Showing, Units};
-use smooth_core::date::{Date, DAY};
+use smooth_core::date::{minutes, Date, DAY};
 use smooth_core::feeds::air_level;
 use smooth_core::i18n::{capital, pair, plural, span, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
@@ -44,6 +44,15 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
+            Island::Ime => {
+                let h = if st.ime.is_none() {
+                    PAD * 2.0 + 30.0 + 170.0 + 44.0
+                } else {
+                    let list = if st.cfg.ime.tracked.is_empty() { 104.0 } else { (ime_tracked_rows(st).len().max(1) as f32 * IME_ROW).clamp(IME_ROW, 220.0) };
+                    PAD * 2.0 + 30.0 + 76.0 + 64.0 + 54.0 + 28.0 + list + 44.0
+                };
+                (420.0, h.min(max))
+            }
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Tray => super::quick::tray_size(st, ctx),
@@ -160,6 +169,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
+        Island::Ime => ime(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -622,6 +632,149 @@ fn streak(st: &State, today: Date) -> u64 {
     (start..400i64).take_while(|i| n(today.add(-i)) > 0).count() as u64
 }
 
+const IME_ROW: f32 = 42.0;
+
+struct ImeTrackedRow {
+    online: bool,
+    name: String,
+    meta: String,
+    query: Option<String>,
+}
+
+fn ime_tracked_rows(st: &State) -> Vec<ImeTrackedRow> {
+    let mut online_rows = vec![];
+    let mut offline_rows = vec![];
+    let mut seen_ids = std::collections::HashSet::new();
+    for q in &st.cfg.ime.tracked {
+        match &st.ime {
+            Some(s) => {
+                let hits = s.match_tracked(q);
+                if hits.is_empty() {
+                    offline_rows.push(ImeTrackedRow { online: false, name: q.clone(), meta: "Offline".into(), query: None });
+                } else {
+                    for p in hits {
+                        if seen_ids.insert(p.id) {
+                            let query = (!p.name.eq_ignore_ascii_case(q)).then(|| q.clone());
+                            online_rows.push(ImeTrackedRow { online: true, name: p.name.clone(), meta: format!("ID #{} · {} ms", p.id, p.ping), query });
+                        }
+                    }
+                }
+            }
+            None => offline_rows.push(ImeTrackedRow { online: false, name: q.clone(), meta: "Waiting…".into(), query: None }),
+        }
+    }
+    online_rows.extend(offline_rows);
+    online_rows
+}
+
+fn ime(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
+    let refresh = rect(a.right() - 58.0, a.y - 3.0, 30.0, 30.0);
+    let name = st.ime.as_ref().map_or("iMe Roleplay", |s| s.hostname.as_str());
+    let mut head = a.cut_top(24.0);
+    a.cut_top(6.0);
+    head.cut_right(66.0);
+    ui.text(name, head, 15.0, 600, c.text);
+    ui.icon_button(refresh, g::REFRESH, "Refresh", Act::RefreshIme);
+    ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ime)));
+
+    let foot = a.cut_bottom(34.0);
+    a.cut_bottom(10.0);
+    let cols = foot.columns(2, 8.0);
+    let connect_url = st.cfg.ime.connect_url();
+    let connect_tip = connect_url.clone();
+    ui.button(cols[0], Some(g::PLAY), "Connect", Kind::Primary, Act::Url(connect_url)).tip = Some(connect_tip);
+    ui.button(cols[1], Some(g::SETTINGS), "Manage tracked", Kind::Normal, Act::Open(What::Settings(Page::Ime)));
+
+    let Some(s) = &st.ime else {
+        ui.empty(a, g::GLOBE, "Connecting to server…", &format!("Fetching live player list for {}", st.cfg.ime.server));
+        return;
+    };
+
+    // Total players card.
+    let hero = a.cut_top(66.0);
+    a.cut_top(10.0);
+    ui.card(hero);
+    let mut q = hero.inset(14.0, 10.0);
+    let bar = q.cut_bottom(5.0);
+    q.cut_bottom(7.0);
+    let fill = if s.max_clients > 0 { (s.clients as f32 / s.max_clients as f32).clamp(0.0, 1.0) } else { 0.0 };
+    ui.p.fill(bar, 2.5, c.track);
+    if fill > 0.0 {
+        ui.p.fill(rect(bar.x, bar.y, (bar.w * fill).max(5.0), bar.h), 2.5, c.accent);
+    }
+    let total = s.clients.to_string();
+    let tw = ui.p.measure(&total, 24.0, 600) + 6.0;
+    ui.text(&total, q.cut_left(tw), 24.0, 600, c.text);
+    let cap = if s.max_clients > 0 { format!("/ {} online", s.max_clients) } else { "online".into() };
+    let cap_w = ui.p.measure(&cap, 12.5, 400) + 6.0;
+    ui.text(&cap, rect(q.x, q.y + 6.0, cap_w.min(q.w), q.h - 6.0), 12.5, 400, c.dim);
+    if let Some(at) = st.ime_at {
+        let clock = st.clock(minutes(at));
+        let cw = ui.p.measure(&clock, 11.5, 400) + 6.0;
+        ui.right(&clock, q.cut_right(cw), 11.5, 400, c.faint);
+    }
+    let leo_label = format!("{} LEO", s.leo_total());
+    let lw = ui.p.measure(&leo_label, 11.0, 600) + 16.0;
+    let pill = q.cut_right(lw).center(lw, 22.0);
+    let leo_col = if s.leo_total() > 0 { c.accent } else { c.dim };
+    ui.p.fill(pill, 7.0, leo_col.alpha(0.16));
+    ui.center(&leo_label, pill, 11.0, 600, leo_col);
+
+    // LSSD / LSPD / SASP department cards.
+    let depts = a.cut_top(56.0).columns(3, 8.0);
+    a.cut_top(8.0);
+    for (r, (tag, count)) in depts.into_iter().zip([("LSSD", s.lssd), ("LSPD", s.lspd), ("SASP", s.sasp)]) {
+        ui.card(r);
+        let col = if count > 0 { c.accent } else { c.faint };
+        ui.p.circle(r.right() - 14.0, r.y + 14.0, 3.0, if count > 0 { c.accent } else { c.track });
+        ui.text(&count.to_string(), rect(r.x + 13.0, r.y + 6.0, r.w - 30.0, 26.0), 20.0, 600, col);
+        ui.text(tag, rect(r.x + 13.0, r.y + 33.0, r.w - 20.0, 16.0), 11.5, 600, c.dim);
+        let list = s.tagged(tag);
+        let tip = if list.is_empty() { format!("No {tag} online") } else { format!("{tag}: {}", list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
+        let act = if list.is_empty() { Act::None } else { Act::Copy(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
+        ui.spot(r, &format!("{tag} {count}"), 16.0, act).tip = Some(tip);
+    }
+
+    // MEDIC / GOV agency cards.
+    let agencies = a.cut_top(40.0).columns(2, 8.0);
+    a.cut_top(14.0);
+    for (r, (tag, count, tint)) in agencies.into_iter().zip([("MEDIC", s.medic, c.good), ("GOV", s.gov, c.warn)]) {
+        ui.plate(r, 12.0, c.card);
+        let mut q = r.inset(13.0, 0.0);
+        let dot = q.cut_left(12.0);
+        ui.p.circle(dot.cx(), dot.cy(), 3.2, if count > 0 { tint } else { c.track });
+        q.cut_left(6.0);
+        let num = count.to_string();
+        let nw = ui.p.measure(&num, 15.0, 600) + 4.0;
+        ui.right(&num, q.cut_right(nw), 15.0, 600, if count > 0 { tint } else { c.faint });
+        ui.text(tag, q, 12.0, 600, c.dim);
+        let list = s.tagged(tag);
+        let tip = if list.is_empty() { format!("No {tag} online") } else { format!("{tag}: {}", list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
+        let act = if list.is_empty() { Act::None } else { Act::Copy(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
+        ui.spot(r, &format!("{tag} {count}"), 12.0, act).tip = Some(tip);
+    }
+
+    // Tracked players header + scrollable list.
+    let mut th = a.cut_top(22.0);
+    a.cut_top(6.0);
+    let online_count = s.online_tracked(&st.cfg.ime.tracked).len();
+    let summary = if st.cfg.ime.tracked.is_empty() { String::new() } else { format!("{online_count} / {} online", st.cfg.ime.tracked.len()) };
+    if !summary.is_empty() {
+        let sw = ui.p.measure(&summary, 12.0, 600) + 4.0;
+        ui.right(&summary, th.cut_right(sw), 12.0, 600, if online_count > 0 { c.good } else { c.faint });
+    }
+    ui.text("Tracked players", th, 12.5, 600, c.dim);
+
+    if st.cfg.ime.tracked.is_empty() {
+        ui.empty(a, g::PERSON, "No tracked players", "Add player names in settings");
+    } else {
+        let rows = ime_tracked_rows(st);
+        ui.out.body = Some((a, rows.len() as f32 * IME_ROW));
+    }
+}
+
 fn screen(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let today = st.today();
@@ -775,6 +928,27 @@ pub fn body(ui: &mut Ui, w: &What) {
     }
     if *w == What::Widget(Island::Apps) {
         return more_apps(ui);
+    }
+    if *w == What::Widget(Island::Ime) {
+        let c = ui.c;
+        for row in ime_tracked_rows(st) {
+            let r = a.cut_top(IME_ROW).inset(0.0, 3.0);
+            ui.plate(r, 12.0, c.card);
+            let mut q = r.inset(12.0, 0.0);
+            let dot = q.cut_left(14.0);
+            ui.p.circle(dot.cx(), dot.cy(), 3.6, if row.online { c.good } else { c.faint.alpha(0.45) });
+            q.cut_left(6.0);
+            let mw = ui.p.measure(&row.meta, 11.5, 400) + 8.0;
+            ui.right(&row.meta, q.cut_right(mw), 11.5, 400, if row.online { c.dim } else { c.faint });
+            ui.text(&row.name, q, 13.0, if row.online { 600 } else { 400 }, if row.online { c.text } else { c.dim });
+            let s = ui.spot(r, &format!("{}, {}", row.name, row.meta), 12.0, Act::Copy(row.name.clone()));
+            if let Some(from) = row.query {
+                s.tip = Some(format!("Matched \"{from}\" · Click to copy"));
+            } else {
+                s.tip = Some(format!("{} · Click to copy", row.name));
+            }
+        }
+        return;
     }
     if *w != What::Widget(Island::Wallpaper) {
         return;

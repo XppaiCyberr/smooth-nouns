@@ -4,7 +4,7 @@ use smooth_core::agents::{Agent, Maker};
 use smooth_core::color::Color;
 use smooth_core::config::{Ai, Config, Tool};
 use smooth_core::date::{self, Date};
-use smooth_core::feeds::{self, Town, Weather};
+use smooth_core::feeds::{self, ImeServer, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::lyrics::{self, Song};
@@ -39,6 +39,7 @@ pub static WEATHER: Turn = Turn(AtomicU64::new(0));
 pub static TOWNS: Turn = Turn(AtomicU64::new(0));
 pub static CALENDARS: Turn = Turn(AtomicU64::new(0));
 pub static GITHUB: Turn = Turn(AtomicU64::new(0));
+pub static IME: Turn = Turn(AtomicU64::new(0));
 pub static DOCUMENTS: Turn = Turn(AtomicU64::new(0));
 
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
@@ -110,6 +111,7 @@ pub enum Msg {
     Here(u64, Option<(f64, f64)>),
     Events(u64, Vec<Event>),
     Github(u64, Vec<(Date, u8, u32)>),
+    Ime(u64, String, Option<ImeServer>),
     Limits(Vec<Plan>, Found),
     /// One of the programs has answered, or a file with limits was written.
     MoreLimits,
@@ -553,6 +555,16 @@ pub fn github(link: &Link, user: &str) {
         if let Ok(t) = os::web::get(&url) {
             link.send(Msg::Github(turn, feeds::contributions(&t)));
         }
+    });
+}
+
+pub fn ime(link: &Link, server: &str) {
+    let code = smooth_core::config::ImeCfg::normalize_server(server);
+    let url = format!("https://frontend.cfx-services.net/api/servers/single/{code}");
+    let (link, turn) = (link.clone(), IME.next());
+    thread("ime", move || {
+        let data = os::web::get(&url).ok().and_then(|j| feeds::ime_server(&j));
+        link.send(Msg::Ime(turn, code, data));
     });
 }
 

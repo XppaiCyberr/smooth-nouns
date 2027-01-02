@@ -1434,6 +1434,7 @@ impl App {
                 self.dirty |= topic::SEARCH;
             }
             Field::Town => self.later(Tick::Towns, 350),
+            Field::ImePlayer => self.dirty |= topic::VIEW,
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
             _ => {}
@@ -2407,7 +2408,7 @@ fn at_end(t: &TextBox) -> bool {
 
 /// Fields whose results update live as the user types, including during IME composition.
 fn live_field(f: Field) -> bool {
-    matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Find)
+    matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Find | Field::ImePlayer)
 }
 
 /// The result and the button that opens it have the same action, but different roles.

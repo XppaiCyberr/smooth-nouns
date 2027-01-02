@@ -96,6 +96,10 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(
+    /// How much of the iMe server status the bar island shows.
+    ImeBar { Detailed, Compact }
+);
+choice!(
     /// What the island of the graphics card tells.
     GpuShows { Load, Memory, Temperature }
 );
@@ -222,6 +226,7 @@ pub enum Island {
     Network,
     Ai,
     Github,
+    Ime,
     ScreenTime,
     Wallpaper,
     Tray,
@@ -241,6 +246,7 @@ impl Island {
         Island::Network,
         Island::Ai,
         Island::Github,
+        Island::Ime,
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
@@ -332,6 +338,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub ime: ImeCfg,
     pub tools: Tools,
 }
 
@@ -686,8 +693,8 @@ impl Bar {
         let status = [Tray, Status].into_iter().filter(is);
         (self.left, self.order, self.right) = match to {
             Layout::Middle => {
-                // As at the beginning: the limits come after the apps, all the others before the clock.
-                let row = widgets().filter(|i| *i != Ai).chain(status).chain([Pill, Apps].into_iter().filter(is)).chain(widgets().filter(|i| *i == Ai));
+                // As at the beginning: iMe and the limits come after the apps, all the others before the clock.
+                let row = widgets().filter(|i| !matches!(i, Ime | Ai)).chain(status).chain([Pill, Apps].into_iter().filter(is)).chain(widgets().filter(|i| matches!(i, Ime | Ai)));
                 (vec![], row.collect(), [ShowDesktop].into_iter().filter(is).collect())
             }
             Layout::Windows => ([Apps].into_iter().filter(is).collect(), [Pill].into_iter().filter(is).collect(), widgets().chain(status).chain([ShowDesktop].into_iter().filter(is)).collect()),
@@ -1056,6 +1063,66 @@ pub struct Feeds {
     pub remember: usize,
 }
 
+/// Default Cfx.re server join code for iMe Roleplay.
+pub const DEFAULT_IME_SERVER: &str = "xlak6de";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImeCfg {
+    /// Cfx.re server join code (e.g. `xlak6de`).
+    pub server: String,
+    /// Player names or tags tracked by the user on the server.
+    pub tracked: Vec<String>,
+    /// How often to refresh live server data, in minutes.
+    pub refresh_minutes: u32,
+    /// Show a pill notification when tracked players join or leave.
+    pub notify: bool,
+    /// How much detail the bar island shows.
+    pub bar: ImeBar,
+}
+
+impl Default for ImeCfg {
+    fn default() -> Self {
+        Self { server: DEFAULT_IME_SERVER.into(), tracked: vec![], refresh_minutes: 10, notify: true, bar: ImeBar::Detailed }
+    }
+}
+
+impl ImeCfg {
+    /// Extracts a clean Cfx.re server join code from a raw code or join URL.
+    pub fn normalize_server(raw: &str) -> String {
+        let stripped = raw.trim().split(['?', '#']).next().unwrap_or("").trim_end_matches('/');
+        let last = stripped.rsplit('/').next().unwrap_or("");
+        let code: String = last.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect::<String>().to_ascii_lowercase();
+        if code.is_empty() {
+            DEFAULT_IME_SERVER.into()
+        } else {
+            code
+        }
+    }
+    pub fn api_url(&self) -> String {
+        format!("https://frontend.cfx-services.net/api/servers/single/{}", Self::normalize_server(&self.server))
+    }
+    pub fn connect_url(&self) -> String {
+        format!("fivem://connect/{}", Self::normalize_server(&self.server))
+    }
+    pub fn has_tracked(&self, name: &str) -> bool {
+        let name = name.trim();
+        !name.is_empty() && self.tracked.iter().any(|p| p.eq_ignore_ascii_case(name))
+    }
+    pub fn add_tracked(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() || self.has_tracked(name) {
+            return false;
+        }
+        self.tracked.push(name.to_string());
+        true
+    }
+    pub fn remove_tracked(&mut self, name: &str) {
+        let name = name.trim();
+        self.tracked.retain(|p| !p.eq_ignore_ascii_case(name));
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ai {
@@ -1137,7 +1204,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ime, Ai],
             left: vec![],
             right: vec![],
             locked: false,
@@ -1388,6 +1455,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            ime: section(&t, "ime"),
             tools: section(&t, "tools"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
@@ -1442,6 +1510,10 @@ impl Config {
         self.home.remind_minutes = self.home.remind_minutes.clamp(0, 24 * 60);
         self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
         self.feeds.remember = self.feeds.remember.clamp(10, 1000);
+        self.ime.server = ImeCfg::normalize_server(&self.ime.server);
+        self.ime.refresh_minutes = self.ime.refresh_minutes.clamp(1, 60);
+        let mut tracked_seen = std::collections::HashSet::new();
+        self.ime.tracked = self.ime.tracked.iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty() && tracked_seen.insert(p.to_ascii_lowercase())).collect();
     }
     /// The settings after somebody else changed the file. `None` while it is not whole: an editor may be halfway through, and a slip
     /// must not throw away what is in use.
@@ -1779,17 +1851,17 @@ mod tests {
         b.put(ShowDesktop, Some(Zone::Right));
         b.toggle_tray_pin("app:chat:1");
         b.arrange(Layout::Windows);
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Apps][..], &[Pill][..], &[Disk, Memory, Cpu, Ai, Github, Tray, Status, ShowDesktop][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Apps][..], &[Pill][..], &[Disk, Memory, Cpu, Ime, Ai, Github, Tray, Status, ShowDesktop][..]));
         // Choosing it again leaves alone what was moved since.
         b.right.swap(0, 1);
         b.arrange(Layout::Windows);
         assert_eq!((b.layout(), b.right[0]), (Some(Layout::Windows), Memory));
         b.arrange(Layout::Middle);
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Memory, Disk, Cpu, Github, Tray, Status, Pill, Apps, Ai][..], &[ShowDesktop][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Memory, Disk, Cpu, Github, Tray, Status, Pill, Apps, Ime, Ai][..], &[ShowDesktop][..]));
         b.put(Status, Some(Zone::Right));
         assert_eq!(b.layout(), None);
         b.reset_layout();
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Tray, Status, Pill, Apps, Ai][..], &[][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Tray, Status, Pill, Apps, Ime, Ai][..], &[][..]));
     }
     #[test]
     fn arranging_a_layout_keeps_hidden_islands_hidden() {
@@ -1798,14 +1870,15 @@ mod tests {
         let mut b = Bar::default();
         b.arrange(Layout::Windows);
         assert_eq!(b.layout(), Some(Layout::Windows));
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Apps][..], &[Pill][..], &[Disk, Memory, Cpu, Ai, Status][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Apps][..], &[Pill][..], &[Disk, Memory, Cpu, Ime, Ai, Status][..]));
         b.arrange(Layout::Middle);
         assert_eq!(b.layout(), Some(Layout::Middle));
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Status, Pill, Apps, Ai][..], &[][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Status, Pill, Apps, Ime, Ai][..], &[][..]));
 
         // Windows -> Middle -> Windows preserves hidden islands as well.
         b.arrange(Layout::Windows);
         b.put(Disk, None);
+        b.put(Ime, None);
         b.put(Ai, None);
         b.arrange(Layout::Middle);
         assert_eq!((b.layout(), &b.left[..], &b.order[..], &b.right[..]), (Some(Layout::Middle), &[][..], &[Memory, Cpu, Status, Pill, Apps][..], &[][..]));
@@ -1981,5 +2054,30 @@ mod tests {
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn ime_tracked_players_round_trip_and_dedup() {
+        let mut c = Config::parse("[ime]\ntracked = [\"  ucup  \", \"\", \"UCUP\", \"Jevrin\"]\n");
+        assert_eq!((c.ime.server.as_str(), c.ime.refresh_minutes, c.ime.notify, c.ime.bar), (DEFAULT_IME_SERVER, 10, true, ImeBar::Detailed));
+        assert_eq!(c.ime.tracked, ["ucup", "Jevrin"]);
+        assert!(!c.ime.add_tracked("jevrin"));
+        assert!(c.ime.add_tracked("  Marco Belluci "));
+        assert_eq!(c.ime.tracked, ["ucup", "Jevrin", "Marco Belluci"]);
+        c.ime.remove_tracked("UCUP");
+        assert_eq!(c.ime.tracked, ["Jevrin", "Marco Belluci"]);
+        c.ime.refresh_minutes = 5;
+        c.ime.notify = false;
+        c.ime.bar = ImeBar::Compact;
+        c.ime.server = "https://cfx.re/join/AbCd12/?foo=1".into();
+        c.repair();
+        assert_eq!(c.ime.server, "abcd12");
+        assert_eq!(c.ime.connect_url(), "fivem://connect/abcd12");
+        assert_eq!(c.ime.api_url(), "https://frontend.cfx-services.net/api/servers/single/abcd12");
+        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(saved.ime, c.ime);
+        assert!(saved.bar.zone(Island::Ime).is_some());
+        assert_eq!(Config::parse("[ime]\nrefresh_minutes = 0\nserver = \"   \"\n").ime.refresh_minutes, 1);
+        assert_eq!(Config::parse("[ime]\nrefresh_minutes = 999\nserver = \"fivem://connect/XLAK6DE\"\n").ime.server, "xlak6de");
+        assert_eq!(Config::parse("[ime]\nrefresh_minutes = 999\n").ime.refresh_minutes, 60);
     }
 }

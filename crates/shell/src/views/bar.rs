@@ -6,7 +6,7 @@ use smooth_compose::Align;
 use smooth_core::agents::{Maker, Phase};
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, ImeBar, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{comma, pair, plural, span, tr};
@@ -147,6 +147,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             // A number alone says neither which limit it is nor whether that much is used or left.
             Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
+            Island::Ime if !s.detail.is_empty() => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
@@ -231,6 +232,19 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
                 .collect();
             all.join(comma())
         }
+        Island::Ime => match &st.ime {
+            Some(s) => {
+                let tracked = s.online_tracked(&st.cfg.ime.tracked);
+                let mut parts = vec![format!("{} · {} players · LSSD {} · LSPD {} · SASP {} · MEDIC {} · GOV {}", s.hostname, s.clients, s.lssd, s.lspd, s.sasp, s.medic, s.gov)];
+                if !tracked.is_empty() {
+                    parts.push(tracked.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
+                } else if !st.cfg.ime.tracked.is_empty() {
+                    parts.push(format!("0/{} tracked online", st.cfg.ime.tracked.len()));
+                }
+                parts.join(" · ")
+            }
+            None => "iMe Roleplay".into(),
+        },
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
@@ -264,6 +278,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
+        Island::Ime => Some(("iMe".into(), Act::Toggle(What::Widget(i)))),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -927,6 +942,87 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(if i < 6 { 3.0 } else { 0.0 });
             }
         }
+        Island::Ime if f.down => match &st.ime {
+            Some(s) => {
+                f.icon(g::PERSON, 14.0, c.dim);
+                f.gap(2.0);
+                f.text(&s.clients.to_string(), 13.0, 600, c.text);
+                f.gap(4.0);
+                let leo = s.leo_total();
+                f.text("LEO", 9.5, 600, if leo > 0 { c.dim } else { c.faint });
+                f.text(&leo.to_string(), 12.0, 600, if leo > 0 { c.accent } else { c.faint });
+                let online = s.online_tracked(&st.cfg.ime.tracked);
+                if !online.is_empty() {
+                    f.gap(4.0);
+                    f.add(7.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.2, c.good));
+                    f.gap(2.0);
+                    f.text(&online.len().to_string(), 12.0, 600, c.text);
+                }
+            }
+            None => {
+                f.icon(g::PERSON, 14.0, c.dim);
+                f.gap(2.0);
+                f.text("iMe", 11.5, 400, c.dim);
+            }
+        },
+        Island::Ime => match &st.ime {
+            Some(s) => {
+                f.icon(g::PERSON, 14.0, c.dim);
+                f.gap(5.0);
+                f.text(&s.clients.to_string(), 13.0, 600, c.text);
+                f.gap(8.0);
+                f.add(1.0, |ui, r| ui.p.fill(rect(r.x, 11.0, 1.0, r.h - 22.0), 0.5, c.line));
+                f.gap(8.0);
+                let online = s.online_tracked(&st.cfg.ime.tracked);
+                match st.cfg.ime.bar {
+                    ImeBar::Compact => {
+                        for (idx, (tag, count, col)) in [("LEO", s.leo_total(), c.accent), ("MED", s.medic, c.good), ("GOV", s.gov, c.warn)].into_iter().enumerate() {
+                            if idx > 0 {
+                                f.gap(8.0);
+                            }
+                            f.text(tag, 11.0, 600, if count > 0 { c.dim } else { c.faint });
+                            f.gap(4.0);
+                            f.text(&count.to_string(), 12.5, 600, if count > 0 { col } else { c.faint });
+                        }
+                        if !online.is_empty() {
+                            f.gap(8.0);
+                            f.add(1.0, |ui, r| ui.p.fill(rect(r.x, 11.0, 1.0, r.h - 22.0), 0.5, c.line));
+                            f.gap(8.0);
+                            f.add(7.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.2, c.good));
+                            f.gap(4.0);
+                            f.text(&online.len().to_string(), 12.5, 600, c.text);
+                        }
+                    }
+                    ImeBar::Detailed => {
+                        for (idx, (tag, count, col)) in
+                            [("LSSD", s.lssd, c.accent), ("LSPD", s.lspd, c.accent), ("SASP", s.sasp, c.accent), ("MED", s.medic, c.good), ("GOV", s.gov, c.warn)].into_iter().enumerate()
+                        {
+                            if idx > 0 {
+                                f.gap(8.0);
+                            }
+                            f.text(tag, 11.0, 600, if count > 0 { c.dim } else { c.faint });
+                            f.gap(4.0);
+                            f.text(&count.to_string(), 12.5, 600, if count > 0 { col } else { c.faint });
+                        }
+                        if !online.is_empty() {
+                            f.gap(8.0);
+                            f.add(1.0, |ui, r| ui.p.fill(rect(r.x, 11.0, 1.0, r.h - 22.0), 0.5, c.line));
+                            f.gap(8.0);
+                            f.add(7.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.2, c.good));
+                            f.gap(5.0);
+                            let names = ime_bar_names(&online, |t| f.sh.measure(t, 12.5, 600, None).0, 180.0);
+                            let w = (f.sh.measure(&names, 12.5, 600, None).0.ceil() + 1.0).min(180.0);
+                            f.add(w, |ui, r| ui.text(&names, r, 12.5, 600, c.text));
+                        }
+                    }
+                }
+            }
+            None => {
+                f.icon(g::PERSON, 14.0, c.dim);
+                f.gap(6.0);
+                f.text("iMe…", 12.5, 400, c.dim);
+            }
+        },
         // Only the app used most, and the hours above the minutes.
         Island::ScreenTime if f.down => {
             for (id, _) in st.screen.top(day, 1) {
@@ -967,6 +1063,30 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
 fn week(st: &State, day: Date) -> (u32, [u8; 7]) {
     let on = |d: Date| st.github.iter().find(|x| x.0 == d);
     (on(day).map_or(0, |d| d.2), std::array::from_fn(|i| on(day.add(i as i64 - 6)).map_or(0, |d| d.1)))
+}
+
+/// Joins online tracked player names to fit `max_w` without cutting a second name in half.
+fn ime_bar_names(online: &[&smooth_core::feeds::ImePlayer], measure: impl Fn(&str) -> f32, max_w: f32) -> String {
+    match online {
+        [] => String::new(),
+        [a] => a.name.clone(),
+        [a, b] => {
+            let pair = format!("{}, {}", a.name, b.name);
+            if measure(&pair) <= max_w {
+                pair
+            } else {
+                format!("{} +1", a.name)
+            }
+        }
+        [a, b, rest @ ..] => {
+            let pair = format!("{}, {} +{}", a.name, b.name, rest.len());
+            if measure(&pair) <= max_w {
+                pair
+            } else {
+                format!("{} +{}", a.name, rest.len() + 1)
+            }
+        }
+    }
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.
@@ -2054,5 +2174,18 @@ mod tests {
         assert_eq!(super::spaced("482913"), "482 913");
         assert_eq!(super::spaced("1234"), "1234");
         assert_eq!(super::spaced("AB-12-CD"), "AB-12-CD");
+    }
+
+    #[test]
+    fn ime_bar_names_fits_pair_or_collapses_cleanly() {
+        use smooth_core::feeds::ImePlayer;
+        let a = ImePlayer { id: 1, name: "Jevrin".into(), ping: 10 };
+        let b = ImePlayer { id: 2, name: "Alex".into(), ping: 12 };
+        let long = ImePlayer { id: 3, name: "[LSPD] ucup-meletup.site".into(), ping: 20 };
+        let w = |s: &str| s.len() as f32 * 7.0;
+        assert_eq!(super::ime_bar_names(&[&a], w, 190.0), "Jevrin");
+        assert_eq!(super::ime_bar_names(&[&a, &b], w, 190.0), "Jevrin, Alex");
+        assert_eq!(super::ime_bar_names(&[&long, &a], w, 190.0), "[LSPD] ucup-meletup.site +1");
+        assert_eq!(super::ime_bar_names(&[&a, &b, &long], w, 190.0), "Jevrin, Alex +1");
     }
 }

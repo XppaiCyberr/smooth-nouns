@@ -12,7 +12,7 @@ use smooth_core::color::{rgb, Color, Contrast};
 use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
+use smooth_core::feeds::{Day, Hour, ImePlayer, ImeServer, Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::layout::Seat;
@@ -144,6 +144,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-ime-compact" => {
+            st.cfg.ime.bar = smooth_core::config::ImeBar::Compact;
+            return Some(vec![]);
+        }
         "bar-squares" => {
             st.cfg.bar.start_button = StartButton::Squares;
             return Some(vec![]);
@@ -378,7 +382,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             match name {
                 "tray-bar" => {
-                    for i in [Island::Wallpaper, Island::Github, Island::Ai] {
+                    for i in [Island::Wallpaper, Island::Github, Island::Ime, Island::Ai] {
                         st.cfg.bar.put(i, None);
                     }
                     st.tasks.retain(|t| matches!(t.id.as_str(), "Microsoft.Windows.Explorer" | "MSEdge" | "Notes"));
@@ -943,10 +947,11 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: 
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ime, Island::Ai, Island::Disk];
     cfg.bar.right = vec![Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
+    cfg.ime.tracked = vec!["ucup".into(), "Jevrin".into(), "OfflineBuddy".into()];
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     cfg.bar.always_show = vec!["Notes".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
@@ -1190,6 +1195,28 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     ];
     st.found = crate::jobs::Found { t3: Some(2), claude: true, copilot: true, opencode: true, ..Default::default() };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
+    st.ime = Some(ImeServer {
+        hostname: "iMe Roleplay".into(),
+        clients: 111,
+        max_clients: 2048,
+        players: vec![
+            ImePlayer { id: 85, name: "[LSPD] ucup-meletup.site".into(), ping: 24 },
+            ImePlayer { id: 86, name: "LSSDx4BarevsKi".into(), ping: 31 },
+            ImePlayer { id: 12, name: "SASP - Officer Kai".into(), ping: 19 },
+            ImePlayer { id: 1, name: "IMExE-MEDIC EL #EMS".into(), ping: 9 },
+            ImePlayer { id: 2, name: "MEDIC - KIMIKO".into(), ping: 15 },
+            ImePlayer { id: 7, name: "GOV - VAYNARD SINCLAIR".into(), ping: 20 },
+            ImePlayer { id: 3, name: "Jevrin".into(), ping: 28 },
+            ImePlayer { id: 34, name: "BOA - MARCO BELLUCI".into(), ping: 27 },
+        ],
+        lssd: 1,
+        lspd: 1,
+        sasp: 1,
+        medic: 2,
+        gov: 1,
+    });
+    st.ime_at = Some(st.now);
+    st.drafts.insert(Field::ImeServer, TextBox::new(&st.cfg.ime.server));
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);
